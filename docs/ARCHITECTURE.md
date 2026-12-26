@@ -46,6 +46,9 @@ Stack: Tauri v2, Rust 2021, React 19, strict TypeScript, and CSS. The root npm w
 | `updater.rs` | Manifest v1 canonical payload, Ed25519 verification, trusted keys and channel/version checks. |
 | `update_recovery.rs` | Startup recovery of the Node installer journal, OS lock, bundle hash and conservative rollback. |
 | `tools.rs` | Confirmed handoff to a running, loopback-only Code Intelligence. |
+| `panel_place.rs` | Where the panel opens: under the menu-bar icon, always fully on a screen. |
+| `recent_files.rs` | Documents changed lately, from Spotlight; opens only files it has listed. |
+| `tray_toggle.rs` | Whether a menu-bar click opens or closes the panel, fixed at the press. |
 | `widget.rs` | Desktop widget window: level above the desktop icons, all Spaces, content height, saved position (`widget.json`). |
 | `notify.rs`, `state.rs`, `commands.rs`, `lib.rs` | Notifications, shared state, IPC wrappers, app/tray/plugin wiring. |
 

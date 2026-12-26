@@ -14,11 +14,14 @@ use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, WebviewUrl, Webvie
 use crate::config;
 
 pub const LABEL: &str = "widget";
-const WIDTH: f64 = 300.0;
+const WIDTH: f64 = 980.0;
 /// Until the page reports how tall its content is.
 const INITIAL_HEIGHT: f64 = 160.0;
 const MIN_HEIGHT: f64 = 60.0;
-const MAX_HEIGHT: f64 = 900.0;
+/// Kept visible even when the widget sits at the very bottom of a screen.
+const MIN_ROOM: f64 = 200.0;
+/// Space left below the widget when its content reaches the end of the screen.
+const BOTTOM_GAP: f64 = 12.0;
 const MARGIN: f64 = 24.0;
 /// A drag sends a stream of move events; store only where it ended.
 const SAVE_DELAY: Duration = Duration::from_millis(500);
@@ -43,6 +46,8 @@ pub struct WidgetState {
     /// Where we put the window ourselves; only a move away from it is stored.
     placed: Mutex<Option<Point>>,
     moves: AtomicU64,
+    /// Height of everything the page wants to show.
+    content_height: Mutex<f64>,
     menu_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
 }
 
@@ -139,11 +144,41 @@ pub fn resize(win: &WebviewWindow, height: f64) -> Result<(), String> {
     if win.label() != LABEL || !height.is_finite() {
         return Err("not the desktop widget".into());
     }
-    win.set_size(LogicalSize::new(
-        WIDTH,
-        height.clamp(MIN_HEIGHT, MAX_HEIGHT),
-    ))
-    .map_err(|e| e.to_string())
+    let state = win.state::<WidgetState>();
+    *state.content_height.lock().expect("widget height lock") = height;
+    fit(win, height)
+}
+
+fn fit(win: &WebviewWindow, content: f64) -> Result<(), String> {
+    let at = here(win).ok_or("the widget has no position")?;
+    let height = visible_height(content, at, &areas(win.app_handle()));
+    win.set_size(LogicalSize::new(WIDTH, height))
+        .map_err(|e| e.to_string())
+}
+
+fn here(win: &WebviewWindow) -> Option<Point> {
+    let scale = win.scale_factor().ok()?;
+    let LogicalPosition { x, y } = win.outer_position().ok()?.to_logical::<f64>(scale);
+    Some(Point { x, y })
+}
+
+/// As tall as the content, but not past the bottom of the screen it is on:
+/// the page scrolls what does not fit.
+fn visible_height(content: f64, at: Point, areas: &[Area]) -> f64 {
+    let room = areas
+        .iter()
+        .find(|a| holds_title(a, at))
+        .map_or(f64::INFINITY, |a| a.y + a.height - at.y - BOTTOM_GAP);
+    content.min(room.max(MIN_ROOM)).max(MIN_HEIGHT)
+}
+
+/// Judged by the title's left end, so a widget placed when it was narrower
+/// still counts as on that screen.
+fn holds_title(a: &Area, p: Point) -> bool {
+    p.x + MARGIN >= a.x
+        && p.x + MARGIN <= a.x + a.width
+        && p.y >= a.y
+        && p.y <= a.y + a.height - 40.0
 }
 
 /// Remember where the user dragged the widget.
@@ -160,17 +195,18 @@ pub fn moved(app: &AppHandle) {
         let Some(win) = app.get_webview_window(LABEL) else {
             return;
         };
-        let (Ok(pos), Ok(scale)) = (win.outer_position(), win.scale_factor()) else {
+        let Some(now) = here(&win) else {
             return;
         };
-        let LogicalPosition { x, y } = pos.to_logical::<f64>(scale);
-        let now = Point { x, y };
         let mut placed = state.placed.lock().expect("widget position lock");
-        if placed.is_some_and(|p| (p.x - x).abs() < 2.0 && (p.y - y).abs() < 2.0) {
+        if placed.is_some_and(|p| (p.x - now.x).abs() < 2.0 && (p.y - now.y).abs() < 2.0) {
             return;
         }
         *placed = Some(now);
         let _ = save_position(now);
+        // There may now be more or less room below it.
+        let content = *state.content_height.lock().expect("widget height lock");
+        let _ = fit(&win, content);
     });
 }
 
@@ -197,14 +233,15 @@ fn areas(app: &AppHandle) -> Vec<Area> {
 /// The stored position when its title is still on a screen, else the top
 /// right of the primary screen (the first area).
 fn position(saved: Option<Point>, areas: &[Area]) -> Point {
-    let on_screen = |p: &Point| {
-        areas.iter().any(|a| {
-            let center = p.x + WIDTH / 2.0;
-            center >= a.x && center <= a.x + a.width && p.y >= a.y && p.y <= a.y + a.height - 40.0
+    let fitted = |p: Point| {
+        let a = areas.iter().find(|a| holds_title(a, p))?;
+        Some(Point {
+            x: p.x.min(a.x + a.width - WIDTH).max(a.x),
+            y: p.y,
         })
     };
     saved
-        .filter(on_screen)
+        .and_then(fitted)
         .unwrap_or_else(|| match areas.first() {
             Some(a) => Point {
                 x: a.x + a.width - WIDTH - MARGIN,
@@ -253,7 +290,7 @@ mod tests {
     #[test]
     fn starts_at_the_top_right_of_the_primary_screen() {
         let p = position(None, &[LAPTOP, LEFT_DISPLAY]);
-        assert_eq!(p, Point { x: 1188.0, y: 62.0 });
+        assert_eq!(p, Point { x: 508.0, y: 62.0 });
     }
 
     #[test]
@@ -266,6 +303,27 @@ mod tests {
         assert_eq!(position(Some(saved), &[LAPTOP]), position(None, &[LAPTOP]));
         let below = Point { x: 100.0, y: 890.0 };
         assert_eq!(position(Some(below), &[LAPTOP]), position(None, &[LAPTOP]));
+    }
+
+    #[test]
+    fn a_position_near_the_edge_is_moved_in_to_fit() {
+        let edge = Point {
+            x: 1400.0,
+            y: 300.0,
+        };
+        let p = position(Some(edge), &[LAPTOP]);
+        assert_eq!(p, Point { x: 532.0, y: 300.0 });
+    }
+
+    #[test]
+    fn grows_with_its_content_until_the_bottom_of_the_screen() {
+        let at = Point { x: 28.0, y: 238.0 };
+        assert_eq!(visible_height(500.0, at, &[LAPTOP]), 500.0);
+        assert_eq!(visible_height(2000.0, at, &[LAPTOP]), 648.0);
+        let low = Point { x: 28.0, y: 850.0 };
+        assert_eq!(visible_height(2000.0, low, &[LAPTOP]), MIN_ROOM);
+        assert_eq!(visible_height(2000.0, at, &[]), 2000.0);
+        assert_eq!(visible_height(10.0, at, &[LAPTOP]), MIN_HEIGHT);
     }
 
     #[test]

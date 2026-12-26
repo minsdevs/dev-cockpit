@@ -1,13 +1,23 @@
 import { useEffect, useRef } from "react";
-import { useConfig, usePausedState, useSnapshot, useTheme } from "../hooks";
+import {
+  useClock,
+  useConfig,
+  usePausedState,
+  useRecentFiles,
+  useSnapshot,
+  useTheme,
+} from "../hooks";
 import { ipc } from "../ipc";
-import { widgetModel } from "../widget";
+import { relTime, tildify } from "../utils";
+import { widgetModel, type WidgetItem } from "../widget";
 
 /** The small always-there window that sits on the desktop, under all apps. */
 export function DesktopWidget() {
   const { snapshot, ready } = useSnapshot();
   const { config } = useConfig();
   const [paused] = usePausedState();
+  const files = useRecentFiles(paused);
+  const now = useClock(30_000);
   const root = useRef<HTMLDivElement | null>(null);
   useTheme(config);
 
@@ -25,67 +35,107 @@ export function DesktopWidget() {
     return () => observer.disconnect();
   }, []);
 
-  const m = widgetModel(snapshot, paused);
+  const m = widgetModel(snapshot, paused, config?.showOtherListeners !== false);
   const openPanel = () => ipc.openPanel().catch(() => {});
 
   return (
     <div className="widget" ref={root}>
       <header className="widget-head" data-tauri-drag-region>
-        <span className={`widget-status ${m.level}`} data-tauri-drag-region>
-          {ready ? m.status : "Scanning…"}
-        </span>
-        <span className="widget-detail" data-tauri-drag-region>
-          Dev Cockpit
-        </span>
+        <span data-tauri-drag-region>Dev Cockpit</span>
+        <button className="text-btn" onClick={openPanel}>
+          Open panel
+        </button>
       </header>
 
-      <div className="widget-body" onClick={openPanel} title="Open Dev Cockpit">
-        {m.running.map((r) => {
-          const web = r.ports.find((p) => p.url !== null);
-          return (
-            <div key={r.key} className="widget-row">
-              <span className={`dot ${r.level}`} />
-              <span className="widget-text">
-                <span className="widget-name">{r.name}</span>
-                <span className="widget-detail">
-                  {r.problem && <b className={r.level}>{r.problem}</b>}
-                  {[r.ports.map((p) => `:${p.port}`).join(" "), r.problem ? "" : r.detail]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </span>
-              </span>
-              {web && (
-                <button
-                  className="btn"
-                  title={web.url!}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    ipc.openUrl(web.url!).catch(() => {});
-                  }}
-                >
-                  Open
-                </button>
-              )}
-            </div>
-          );
-        })}
-        {m.moreRunning > 0 && <div className="widget-more">+{m.moreRunning} more running</div>}
+      <div className="widget-columns" onClick={openPanel}>
+        <section>
+          <h2 className={m.level}>
+            <span className={`dot ${m.level}`} />
+            {ready ? m.status : "Scanning…"}
+          </h2>
+          {m.running.map((g) => {
+            const [only] = g.items;
+            if (g.items.length === 1 && only) {
+              const named = only.label.toLowerCase() === g.name.toLowerCase();
+              return (
+                <Item key={g.key} item={only} name={g.name} label={named ? "" : only.label} />
+              );
+            }
+            return (
+              <div key={g.key} className="widget-group">
+                <div className="widget-name">{g.name}</div>
+                {g.items.map((i) => (
+                  <Item key={i.key} item={i} label={i.label} />
+                ))}
+              </div>
+            );
+          })}
+        </section>
 
-        {m.changed.length > 0 && (
-          <div className="widget-section">
-            <div className="widget-label">
-              To commit or push
-              {m.moreChanged > 0 && <span>+{m.moreChanged} more</span>}
-            </div>
-            {m.changed.map((c) => (
-              <div key={c.key} className="widget-change">
-                <span className="widget-name">{c.name}</span>
-                <span className="widget-detail">{c.detail}</span>
+        {m.others.length > 0 && (
+          <section>
+            <h2>{m.othersStatus}</h2>
+            {m.others.map((o) => (
+              <div key={o.name} className="widget-line">
+                <span className="widget-name" title={o.name}>
+                {o.name}
+              </span>
+                <span className="widget-detail">{o.ports.map((p) => `:${p}`).join(" ")}</span>
               </div>
             ))}
-          </div>
+          </section>
+        )}
+
+        {files.length > 0 && (
+          <section>
+            <h2>Recent files</h2>
+            {files.map((f) => (
+              <div
+                key={f.path}
+                className="widget-line file"
+                title={tildify(f.path)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  ipc.openRecentFile(f.path).catch(() => {});
+                }}
+              >
+                <span className="widget-name">{f.name}</span>
+                <span className="widget-detail">{relTime(f.changedEpochSec, now)}</span>
+                <button className="text-btn">Open</button>
+              </div>
+            ))}
+          </section>
         )}
       </div>
+    </div>
+  );
+}
+
+/** One running process or container: its state, where it listens, and a way in. */
+function Item({ item, name, label }: { item: WidgetItem; name?: string; label: string }) {
+  const where = [label, item.ports.map((p) => `:${p}`).join(" ")].filter(Boolean).join("  ");
+  return (
+    <div className={name ? "widget-row" : "widget-row sub"}>
+      <span className={`dot ${item.level}`} />
+      <span className="widget-text">
+        {name && <span className="widget-name">{name}</span>}
+        <span className="widget-detail">
+          {item.problem && <b className={item.level}>{item.problem}</b>}
+          {where}
+        </span>
+      </span>
+      {item.url && (
+        <button
+          className="btn"
+          title={item.url}
+          onClick={(e) => {
+            e.stopPropagation();
+            ipc.openUrl(item.url!).catch(() => {});
+          }}
+        >
+          Open
+        </button>
+      )}
     </div>
   );
 }

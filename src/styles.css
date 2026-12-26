@@ -1110,50 +1110,82 @@ p.hint {
 .import-change small { color: var(--text-3); }
 .import-change.conflict, .import-change.missing { color: var(--warn); }
 
-/* --------------------------------------------------------- desktop widget */
+/* --------------------------------------------------------- desktop widget
+   Read from across the desk: each column's headline says how many, the rows
+   under it name every one. */
 
 .widget {
-  padding: 14px 16px 12px;
+  padding: 12px 20px 18px;
   background: var(--bg);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: 18px;
   font-variant-numeric: tabular-nums;
 }
 
 .widget-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding-bottom: 10px;
+  padding-bottom: 8px;
+  color: var(--text-3);
   cursor: grab;
 }
 
-.widget-status {
-  font-size: 17px;
-  font-weight: 600;
+.widget-head .text-btn {
+  margin-right: -7px;
 }
 
-.widget-status.warn {
+/* The window ends at the bottom of the screen; anything longer scrolls. */
+#root:has(> .widget) {
+  overflow-y: auto;
+}
+
+.widget-columns {
+  display: grid;
+  grid-template-columns: 5fr 5fr 7fr;
+  cursor: pointer;
+}
+
+.widget-columns section {
+  min-width: 0;
+}
+
+.widget-columns section + section {
+  margin-left: 20px;
+  padding-left: 20px;
+  border-left: 1px solid var(--border);
+}
+
+.widget-columns h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+  padding-bottom: 8px;
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+  white-space: nowrap;
+}
+
+.widget-columns h2.warn {
   color: var(--warn);
 }
 
-.widget-status.down {
+.widget-columns h2.down {
   color: var(--down);
 }
 
-.widget-body {
-  border-top: 1px solid var(--border);
-  padding-top: 6px;
-  cursor: pointer;
+.widget-columns .dot {
+  width: 10px;
+  height: 10px;
 }
 
 .widget-row {
   display: flex;
   align-items: center;
-  gap: 9px;
-  min-height: 28px;
-  padding: 3px 0;
+  gap: 10px;
+  padding: 6px 0;
 }
 
 .widget-text {
@@ -1163,60 +1195,62 @@ p.hint {
   min-width: 0;
 }
 
-.widget-name,
-.widget-detail {
+.widget-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .widget-name {
+  font-size: 15px;
   font-weight: 500;
 }
 
 .widget-detail {
-  font-size: 12px;
-  color: var(--text-3);
-}
-
-.widget-section {
-  border-top: 1px solid var(--border);
-  margin-top: 8px;
-  padding-top: 9px;
-}
-
-.widget-label {
-  display: flex;
-  justify-content: space-between;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
   color: var(--text-2);
-  padding-bottom: 3px;
 }
 
-.widget-label span {
-  font-weight: 400;
-  color: var(--text-3);
+.widget-row .btn {
+  font-size: 13px;
+  padding: 4px 12px;
 }
 
-.widget-change {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
+.widget-group {
+  padding: 6px 0;
+}
+
+.widget-row.sub {
   padding: 3px 0;
 }
 
-.widget-change .widget-name {
-  font-weight: 400;
+.widget-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 5px 0;
 }
 
-.widget-change .widget-detail {
+.widget-line .widget-name {
+  min-width: 0;
+}
+
+.widget-line .widget-detail {
   flex-shrink: 0;
+  max-width: 66%;
+  text-align: right;
 }
 
-.widget-more {
-  font-size: 12px;
-  color: var(--text-3);
-  padding: 4px 0;
+.widget-line.file {
+  gap: 10px;
+}
+
+.widget-line.file .widget-name {
+  flex: 1;
+}
+
+.widget-line.file .text-btn {
+  margin: -3px -7px -3px 0;
+  font-size: 13px;
 }

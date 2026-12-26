@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ipc, onConfig, onManagedExited, onPaused, onSnapshot, onToast } from "./ipc";
-import type { AppConfig, Snapshot } from "./types";
+import type { AppConfig, RecentFile, Snapshot } from "./types";
 import { emptySnapshot } from "./types";
 
 export function useSnapshot(): { snapshot: Snapshot; ready: boolean } {
@@ -111,6 +111,21 @@ export function usePausedState(): [boolean, (p: boolean) => void] {
   }, []);
 
   return [paused, setPaused];
+}
+
+/** Documents changed lately, newest first. Keeps the last list on an error. */
+export function useRecentFiles(paused: boolean): RecentFile[] {
+  const [files, setFiles] = useState<RecentFile[]>([]);
+  useEffect(() => {
+    if (paused) return;
+    const load = () => {
+      ipc.getRecentFiles().then(setFiles).catch(() => {});
+    };
+    load();
+    const t = window.setInterval(load, 60_000);
+    return () => window.clearInterval(t);
+  }, [paused]);
+  return files;
 }
 
 /** Re-render periodically so relative times (uptime, "3m ago") stay fresh. */

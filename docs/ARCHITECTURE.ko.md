@@ -46,6 +46,9 @@ Tauri v2, Rust 2021, React 19, strict TypeScript와 CSS를 사용합니다. 루�
 | `updater.rs` | Manifest v1 canonical payload, Ed25519 검증, 신뢰키 및 채널/version 검사. |
 | `update_recovery.rs` | Node installer journal의 시작 시 복구, OS lock, bundle hash 및 보수적 rollback. |
 | `tools.rs` | 확인 후 실행 중인 loopback Code Intelligence로 전달. |
+| `panel_place.rs` | 패널을 여는 자리: 메뉴바 아이콘 아래, 항상 화면 안. |
+| `recent_files.rs` | Spotlight로 찾은 최근 문서. 목록에 내놓은 파일만 연다. |
+| `tray_toggle.rs` | 메뉴바 클릭이 패널을 열지 닫을지를 누른 순간의 상태로 결정. |
 | `widget.rs` | 바탕화면 위젯 창: 바탕화면 아이콘 바로 위 층, 모든 Space, 내용에 맞춘 높이, 저장된 위치(`widget.json`). |
 | `notify.rs`, `state.rs`, `commands.rs`, `lib.rs` | 알림, 공유 상태, IPC wrapper, app/tray/plugin wiring. |
 

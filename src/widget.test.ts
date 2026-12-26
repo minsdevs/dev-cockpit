@@ -100,7 +100,11 @@ describe("desktop widget", () => {
     );
     expect(model.running.map((r) => r.name)).toEqual(["api", "web"]);
     expect([model.level, model.status]).toEqual(["down", "1 not responding"]);
-    expect(model.running.map((r) => r.problem)).toEqual(["Not responding", null]);
+    // The problem stays on the service that has it.
+    expect(model.running[0]?.items.map((i) => [i.ports, i.problem])).toEqual([
+      [[4000], null],
+      [[4001], "Not responding"],
+    ]);
   });
 
   it("reports an unchecked service as running, without a problem", () => {
@@ -108,7 +112,7 @@ describe("desktop widget", () => {
       { ...emptySnapshot(), orphanServices: [service(null, 9000)] },
       false,
     );
-    expect(model.running[0]).toMatchObject({ level: "ok", problem: null });
+    expect(model.running[0]?.items).toMatchObject([{ level: "ok", problem: null }]);
     expect(model.status).toBe("1 running");
   });
 
@@ -135,30 +139,35 @@ describe("desktop widget", () => {
       },
       false,
     );
-    expect(model.running[0]?.ports).toEqual([
-      { port: 3000, url: "http://localhost:3000" },
-      { port: 5432, url: null },
+    expect(model.running[0]?.items.map((i) => [i.label, i.ports, i.url])).toEqual([
+      ["svc-3000", [3000], "http://localhost:3000"],
+      ["db", [5432], null],
     ]);
+    expect(model.status).toBe("2 running");
   });
 
-  it("lists recent unfinished projects without repeating running ones", () => {
-    const commit = (epochSec: number) => ({ hash: "h", summary: "s", epochSec, author: "a" });
-    const model = widgetModel(
-      {
-        ...emptySnapshot(),
-        projects: [
-          project("running", { services: [service("ok", 3000)], git: git({ dirtyCount: 1 }) }),
-          project("clean"),
-          ...[1, 5, 3, 2, 4].map((n) =>
-            project(`p${n}`, { git: git({ dirtyCount: n, lastCommit: commit(n) }) }),
-          ),
-        ],
-      },
-      false,
-    );
-    expect(model.running[0]?.detail).toBe("main · 1 changed");
-    expect(model.changed.map((c) => c.name)).toEqual(["p5", "p4", "p3", "p2"]);
-    expect(model.moreChanged).toBe(1);
+  it("lists everything that is open, however much there is", () => {
+    const listener = (name: string, ...ports: number[]) =>
+      service(null, ports[0] ?? 0, { id: `${name}${ports[0]}`, name, ports });
+    const snapshot = {
+      ...emptySnapshot(),
+      projects: Array.from({ length: 12 }, (_, i) =>
+        project(`p${i}`, { services: [service("ok", 3000 + i)] }),
+      ),
+      otherListeners: [
+        listener("claude", 7003),
+        listener("claude #812", 7001, 7002),
+        listener("ControlCenter", 5000, 7000),
+      ],
+    };
+    const model = widgetModel(snapshot, false);
+    expect(model.running).toHaveLength(12);
+    expect(model.others).toEqual([
+      { name: "claude", ports: [7001, 7002, 7003] },
+      { name: "ControlCenter", ports: [5000, 7000] },
+    ]);
+    expect(model.othersStatus).toBe("5 other ports open");
+    expect(widgetModel(snapshot, false, false).others).toEqual([]);
   });
 
   it("says so when monitoring is paused", () => {

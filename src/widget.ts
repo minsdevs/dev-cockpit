@@ -1,35 +1,35 @@
 // What the desktop widget shows, derived from a snapshot. Pure, so the
 // ordering and wording rules can be tested without a window.
 
-import type { Container, HealthLevel, ProjectView, Service, Snapshot } from "./types";
-import { containerState, gitChanges, serviceState } from "./utils";
+import type { Container, HealthLevel, Service, Snapshot } from "./types";
+import { containerState, plural, serviceState } from "./utils";
 
-export const MAX_RUNNING = 5;
-export const MAX_CHANGED = 4;
-
-export interface WidgetPort {
-  port: number;
-  /** Set only when the port is known to answer HTTP. */
-  url: string | null;
-}
-
-export interface WidgetRow {
+export interface WidgetItem {
   key: string;
-  name: string;
+  label: string;
   level: HealthLevel;
   /** What is wrong, in words. Null while nothing is. */
   problem: string | null;
-  detail: string;
-  ports: WidgetPort[];
+  ports: number[];
+  /** Set only when a port is known to answer HTTP. */
+  url: string | null;
+}
+
+/** A project with everything that runs in it, or one process outside a project. */
+export interface WidgetGroup {
+  key: string;
+  name: string;
+  level: HealthLevel;
+  items: WidgetItem[];
 }
 
 export interface WidgetModel {
   level: HealthLevel;
   status: string;
-  running: WidgetRow[];
-  moreRunning: number;
-  changed: { key: string; name: string; detail: string }[];
-  moreChanged: number;
+  running: WidgetGroup[];
+  /** Ports held by programs that are not dev services, one entry per program. */
+  others: { name: string; ports: number[] }[];
+  othersStatus: string;
 }
 
 const SEVERITY: Record<HealthLevel, number> = { down: 3, warn: 2, unknown: 1, ok: 0 };
@@ -38,69 +38,81 @@ function worst(levels: HealthLevel[]): HealthLevel {
   return levels.reduce<HealthLevel>((a, b) => (SEVERITY[b] > SEVERITY[a] ? b : a), "ok");
 }
 
-function row(
+function group(
   key: string,
   name: string,
-  detail: string,
-  allServices: Service[],
-  allContainers: Container[],
-): WidgetRow | null {
-  const services = allServices.filter((s) => s.kind !== "startable");
-  const containers = allContainers.filter((c) => c.state === "running");
-  if (services.length + containers.length === 0) return null;
-  const ports: WidgetPort[] = [
-    ...services.flatMap((s) =>
-      s.ports.slice(0, 1).map((port) => ({
-        port,
-        url: s.isHttp ? `http://localhost:${port}` : null,
-      })),
-    ),
-    ...containers.flatMap((c) =>
-      c.ports.flatMap((p) => (p.host === null ? [] : [{ port: p.host, url: null }])).slice(0, 1),
-    ),
-  ];
-  const states = [...services.map(serviceState), ...containers.map(containerState)];
-  const level = worst(states.map((s) => s.level));
-  return {
-    key,
-    name,
-    level,
-    problem: states.find((s) => s.level === level)?.problem ?? null,
-    detail,
+  services: Service[],
+  containers: Container[],
+): WidgetGroup | null {
+  const boxes = containers
+    .filter((c) => c.state === "running")
+    .map((c) => ({
+      key: c.id,
+      label: c.composeService ?? c.name,
+      ...pick(containerState(c)),
+      ports: unique(c.ports.flatMap((p) => (p.host === null ? [] : [p.host]))),
+      url: null,
+    }));
+  const published = new Set(boxes.flatMap((b) => b.ports));
+  const processes = services
+    .filter((s) => s.kind !== "startable")
     // A container's published port is also seen as a host listener.
-    ports: ports.filter((p, i) => ports.findIndex((q) => q.port === p.port) === i),
-  };
+    .filter((s) => s.ports.length === 0 || s.ports.some((port) => !published.has(port)))
+    .map((s) => ({
+      key: s.id,
+      label: s.name,
+      ...pick(serviceState(s)),
+      ports: unique(s.ports),
+      url: s.isHttp && s.ports.length > 0 ? `http://localhost:${s.ports[0]}` : null,
+    }));
+  const items = [...processes, ...boxes];
+  if (items.length === 0) return null;
+  return { key, name, level: worst(items.map((i) => i.level)), items };
 }
 
-function projectRow(p: ProjectView): WidgetRow | null {
-  const detail = [p.git?.branch, ...gitChanges(p.git)].filter(Boolean).join(" · ");
-  return row(p.path, p.name, detail, p.services, p.containers);
+function pick({ level, problem }: { level: HealthLevel; problem: string | null }) {
+  return { level, problem };
 }
 
-export function widgetModel(snapshot: Snapshot, paused: boolean): WidgetModel {
-  const rows = [
-    ...snapshot.projects.map(projectRow),
-    ...snapshot.orphanServices.map((s) =>
-      row(s.id, s.name, s.framework && s.framework !== s.name ? s.framework : "", [s], []),
-    ),
-    ...snapshot.unlinkedContainers.map((c) =>
-      row(c.id, c.composeService ?? c.name, c.image.split("@")[0] ?? "", [], [c]),
-    ),
-  ].filter((r): r is WidgetRow => r !== null);
+function unique(ports: number[]): number[] {
+  return [...new Set(ports)].sort((a, b) => a - b);
+}
+
+/** Several processes of one program ("claude #812", "claude #94") are one entry. */
+function byProgram(listeners: Service[]): WidgetModel["others"] {
+  const programs = new Map<string, number[]>();
+  for (const s of listeners) {
+    const name = s.name.replace(/ #\d+$/, "");
+    programs.set(name, [...(programs.get(name) ?? []), ...s.ports]);
+  }
+  return [...programs]
+    .map(([name, ports]) => ({ name, ports: unique(ports) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Everything that is open is listed; nothing is cut to a maximum. */
+export function widgetModel(
+  snapshot: Snapshot,
+  paused: boolean,
+  showOthers = true,
+): WidgetModel {
+  const running = [
+    ...snapshot.projects.map((p) => group(p.path, p.name, p.services, p.containers)),
+    ...snapshot.orphanServices.map((s) => group(s.id, s.name, [s], [])),
+    ...snapshot.unlinkedContainers.map((c) => group(c.id, c.composeService ?? c.name, [], [c])),
+  ].filter((g): g is WidgetGroup => g !== null);
   // Trouble first; otherwise keep the panel's order.
-  rows.sort((a, b) => SEVERITY[b.level] - SEVERITY[a.level]);
+  running.sort((a, b) => SEVERITY[b.level] - SEVERITY[a.level]);
 
-  const shown = new Set(rows.map((r) => r.key));
-  const changed = snapshot.projects
-    .filter((p) => !shown.has(p.path) && gitChanges(p.git).length > 0)
-    .sort((a, b) => (b.git?.lastCommit?.epochSec ?? 0) - (a.git?.lastCommit?.epochSec ?? 0))
-    .map((p) => ({ key: p.path, name: p.name, detail: gitChanges(p.git).join(" · ") }));
+  const others = showOthers ? byProgram(snapshot.otherListeners) : [];
+  const otherPorts = others.reduce((n, o) => n + o.ports.length, 0);
 
-  const down = rows.filter((r) => r.level === "down").length;
-  const warn = rows.filter((r) => r.level === "warn").length;
+  const items = running.flatMap((g) => g.items);
+  const down = items.filter((i) => i.level === "down").length;
+  const warn = items.filter((i) => i.level === "warn").length;
   const conflict = snapshot.conflicts[0];
-  let level: HealthLevel = rows.length > 0 ? "ok" : "unknown";
-  let status = rows.length > 0 ? `${rows.length} running` : "Nothing running";
+  let level: HealthLevel = items.length > 0 ? "ok" : "unknown";
+  let status = items.length > 0 ? `${items.length} running` : "Nothing running";
   if (paused) {
     level = "unknown";
     status = "Paused";
@@ -118,9 +130,8 @@ export function widgetModel(snapshot: Snapshot, paused: boolean): WidgetModel {
   return {
     level,
     status,
-    running: rows.slice(0, MAX_RUNNING),
-    moreRunning: Math.max(0, rows.length - MAX_RUNNING),
-    changed: changed.slice(0, MAX_CHANGED),
-    moreChanged: Math.max(0, changed.length - MAX_CHANGED),
+    running,
+    others,
+    othersStatus: `${plural(otherPorts, "other port")} open`,
   };
 }

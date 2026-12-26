@@ -4,6 +4,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
 use crate::models::{AppConfig, LogLine, LogSessionInfo, Snapshot};
+use crate::recent_files::{RecentFile, RecentFiles};
 use crate::state::AppState;
 use crate::{config, control};
 
@@ -250,6 +251,16 @@ pub fn open_panel(app: AppHandle) {
 #[tauri::command]
 pub fn resize_widget(window: WebviewWindow, height: f64) -> Result<(), String> {
     crate::widget::resize(&window, height)
+}
+
+#[tauri::command(async)]
+pub fn get_recent_files(files: State<'_, RecentFiles>) -> Result<Vec<RecentFile>, String> {
+    files.refresh()
+}
+
+#[tauri::command(async)]
+pub fn open_recent_file(files: State<'_, RecentFiles>, path: String) -> Result<(), String> {
+    files.open(&path)
 }
 
 #[tauri::command]

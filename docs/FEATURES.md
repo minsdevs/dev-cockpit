@@ -82,7 +82,7 @@ At next launch:
 - Address-aware port conflict detection.
 - Bounded logs with filter, pause, clear, copy, and follow.
 - Native/dev notifications with cooldown, startup and sleep/wake grace.
-- Optional desktop widget: running projects, problems, and work left to commit or push.
+- Optional desktop widget: every running service, open port and problem, and the documents changed last, one click to open.
 - Menu-bar count/tooltip, pin, single instance, themes, launch-at-login.
 - Project handoff to a localhost-only Code Intelligence with confirmation; reports when it is not running.
 

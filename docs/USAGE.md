@@ -76,9 +76,11 @@ A green dot means the process or container is running. It turns yellow or red, w
 
 Turn on **Settings → Desktop widget**. The widget stays on the desktop under every app and on every Space, and does not take focus.
 
-- Drag its title to move it. The position is remembered.
-- Click it to open the panel. **Open** opens the project's web address.
-- It lists up to five running projects, problems first, and up to four projects that still have work to commit or push.
+- It lists everything, without a maximum: what is running (problems first) and other open ports by program. If the list is longer than the screen, it scrolls.
+- **Settings → Other open ports** also hides that column here.
+- **Recent files** are the 12 documents (PDF, Word, HWP, PowerPoint, Excel, iWork) changed last in your home folder, at most three from one folder. Click one to open it. Spotlight supplies the names; contents are not read.
+- Drag the **Dev Cockpit** title to move it. The position is remembered.
+- Click it, or **Open panel**, to open the panel. **Open** opens the project's web address.
 
 ## 3. Services and attribution safety
 
