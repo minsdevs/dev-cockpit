@@ -82,8 +82,8 @@
 - 주소 의미를 반영한 port conflict 감지.
 - 상한 있는 log filter, pause, clear, copy, follow.
 - cooldown, startup·sleep/wake grace가 있는 native/dev 알림.
-- 메뉴바 count/tooltip, pin, global shortcut, single instance, theme, launch-at-login.
-- 승인 후 dev-finder와 localhost-only Code Intelligence 경로로 project 전달.
+- 메뉴바 count/tooltip, pin, single instance, theme, launch-at-login.
+- 승인 후 localhost-only Code Intelligence로 project 전달. 실행 중이 아니면 알려 줌.
 
 ## 10. 로컬 저장
 

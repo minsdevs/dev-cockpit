@@ -3,18 +3,20 @@
 use std::collections::{HashMap, VecDeque};
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
 use crate::config;
+use crate::mask::mask_secrets;
 use crate::models::{HealthLevel, Snapshot};
 use crate::util::now_ms;
 
 const MAX_EVENTS: usize = 5000;
 const MAX_EVENT_CHARS: usize = 2000;
 const MAX_DISK_BYTES: u64 = 5 * 1024 * 1024;
+const MAX_DIAGNOSTIC_EVENTS: usize = 3000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -53,17 +55,24 @@ impl Default for TimelineRegistry {
 
 impl TimelineRegistry {
     pub fn new() -> Self {
+        Self::with_path(timeline_path())
+    }
+
+    /// Continue the history stored at `path` and append new events to it.
+    fn with_path(path: PathBuf) -> Self {
+        let mut history = VecDeque::with_capacity(512);
+        history.extend(load_disk(&path));
         let (tx, rx) = mpsc::sync_channel::<TimelineEvent>(1024);
         std::thread::Builder::new()
             .name("timeline-writer".into())
             .spawn(move || {
                 while let Ok(event) = rx.recv() {
-                    let _ = append_disk(&event);
+                    let _ = append_disk(&path, &event);
                 }
             })
             .expect("spawn timeline writer");
         Self {
-            inner: Arc::new(Mutex::new(VecDeque::with_capacity(512))),
+            inner: Arc::new(Mutex::new(history)),
             disk_tx: tx,
         }
     }
@@ -83,7 +92,7 @@ impl TimelineRegistry {
             service: service.map(str::to_string),
             kind: kind.into(),
             level: level.into(),
-            message: mask_secrets(&truncate(message)),
+            message: truncate(&mask_secrets(message)),
         };
         if let Ok(mut events) = self.inner.lock() {
             if events.len() >= MAX_EVENTS {
@@ -175,7 +184,9 @@ impl TimelineRegistry {
             event
         }));
         events.sort_by_key(|event| (event.at_ms, event.id));
-        events.truncate(3000);
+        // Keep the newest events: those are what a diagnosis is about.
+        let excess = events.len().saturating_sub(MAX_DIAGNOSTIC_EVENTS);
+        events.drain(..excess);
         let generated_at_ms = now_ms();
         let markdown = render_markdown(project_path, generated_at_ms, &events);
         let json = serde_json::to_string_pretty(&events).map_err(|e| e.to_string())?;
@@ -230,64 +241,6 @@ fn render_markdown(project: &str, generated: u64, events: &[TimelineEvent]) -> S
     out
 }
 
-pub fn mask_secrets(input: &str) -> String {
-    let mut output = String::with_capacity(input.len());
-    for (line_index, line) in input.lines().enumerate() {
-        if line_index > 0 {
-            output.push('\n');
-        }
-        let mut words = Vec::new();
-        let mut redact_remaining = 0usize;
-        for word in line.split_whitespace() {
-            if redact_remaining > 0 {
-                words.push("<redacted>".to_string());
-                redact_remaining -= 1;
-                continue;
-            }
-            let lower = word.to_ascii_lowercase();
-            let sensitive_key = [
-                "token",
-                "password",
-                "passwd",
-                "secret",
-                "api_key",
-                "apikey",
-                "authorization",
-                "cookie",
-            ]
-            .iter()
-            .any(|key| {
-                lower.starts_with(key)
-                    || lower.contains(&format!("{key}="))
-                    || lower.contains(&format!("{key}:"))
-            });
-            let masked = if sensitive_key {
-                if let Some(pos) = word.find(['=', ':']) {
-                    if pos + 1 == word.len() {
-                        redact_remaining = if lower.starts_with("authorization") {
-                            2
-                        } else {
-                            1
-                        };
-                    }
-                    format!("{}=<redacted>", word[..pos].trim_end_matches(':'))
-                } else {
-                    redact_remaining = 1;
-                    "<redacted>".into()
-                }
-            } else if lower == "bearer" {
-                redact_remaining = 1;
-                "Bearer".into()
-            } else {
-                word.to_string()
-            };
-            words.push(masked);
-        }
-        output.push_str(&words.join(" "));
-    }
-    output
-}
-
 fn truncate(input: &str) -> String {
     input.chars().take(MAX_EVENT_CHARS).collect()
 }
@@ -300,8 +253,34 @@ fn timeline_path() -> PathBuf {
     config::config_dir().join("timeline.ndjson")
 }
 
-fn append_disk(event: &TimelineEvent) -> Result<(), String> {
-    let path = timeline_path();
+/// Read back the newest stored events. Lines that do not parse are skipped,
+/// messages are masked again because older versions hid fewer secrets, and
+/// repeats of an unchanged health state are dropped.
+fn load_disk(path: &Path) -> Vec<TimelineEvent> {
+    let Ok(raw) = fs::read(path) else {
+        return Vec::new();
+    };
+    let mut last_health: HashMap<(String, Option<String>), String> = HashMap::new();
+    let mut events: Vec<TimelineEvent> = raw
+        .split(|b| *b == b'\n')
+        .filter_map(|line| serde_json::from_slice::<TimelineEvent>(line).ok())
+        .filter(|event| {
+            if event.kind != "health" {
+                return true;
+            }
+            let key = (event.project_path.clone(), event.service.clone());
+            last_health.insert(key, event.level.clone()).as_ref() != Some(&event.level)
+        })
+        .collect();
+    let excess = events.len().saturating_sub(MAX_EVENTS);
+    events.drain(..excess);
+    for event in &mut events {
+        event.message = mask_secrets(&event.message);
+    }
+    events
+}
+
+fn append_disk(path: &Path, event: &TimelineEvent) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
@@ -310,18 +289,18 @@ fn append_disk(event: &TimelineEvent) -> Result<(), String> {
         .map(|m| m.len() > MAX_DISK_BYTES)
         .unwrap_or(false)
     {
-        rotate_disk(&path)?;
+        rotate_disk(path)?;
     }
     let mut file = OpenOptions::new()
         .create(true)
         .append(true)
-        .open(&path)
+        .open(path)
         .map_err(|e| e.to_string())?;
     serde_json::to_writer(&mut file, event).map_err(|e| e.to_string())?;
     file.write_all(b"\n").map_err(|e| e.to_string())
 }
 
-fn rotate_disk(path: &PathBuf) -> Result<(), String> {
+fn rotate_disk(path: &Path) -> Result<(), String> {
     let mut file = OpenOptions::new()
         .read(true)
         .open(path)
@@ -343,12 +322,102 @@ fn rotate_disk(path: &PathBuf) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn event(id: u64, kind: &str, level: &str, message: &str) -> TimelineEvent {
+        TimelineEvent {
+            id,
+            at_ms: id,
+            project_path: "/p".into(),
+            service: Some("web".into()),
+            kind: kind.into(),
+            level: level.into(),
+            message: message.into(),
+        }
+    }
+
+    fn write(path: &Path, events: &[TimelineEvent]) {
+        let body: String = events
+            .iter()
+            .map(|e| serde_json::to_string(e).unwrap() + "\n")
+            .collect();
+        fs::write(path, body).unwrap();
+    }
+
     #[test]
-    fn masks_common_secret_shapes() {
-        let masked = mask_secrets("TOKEN=abc password:xyz Authorization: Bearer qwerty SAFE=value");
-        assert!(!masked.contains("abc"));
-        assert!(!masked.contains("xyz"));
-        assert!(!masked.contains("qwerty"));
-        assert!(masked.contains("SAFE=value"));
+    fn restores_history_without_noise_or_old_secrets() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("timeline.ndjson");
+        write(
+            &path,
+            &[
+                event(1, "health", "ok", "ok"),
+                event(2, "health", "ok", "ok"),
+                event(3, "start", "info", "TOKEN=abc123"),
+                event(4, "health", "warn", "slow"),
+                event(5, "health", "ok", "ok"),
+            ],
+        );
+        fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap()
+            .write_all(b"{broken\n")
+            .unwrap();
+
+        let registry = TimelineRegistry::with_path(path);
+        let events = registry.events("/p", 100);
+        let ids: Vec<u64> = events.iter().map(|e| e.id).collect();
+        assert_eq!(ids, [1, 3, 4, 5]);
+        assert!(!events[1].message.contains("abc123"));
+    }
+
+    #[test]
+    fn missing_history_starts_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let registry = TimelineRegistry::with_path(dir.path().join("none.ndjson"));
+        assert!(registry.events("/p", 100).is_empty());
+    }
+
+    #[test]
+    fn diagnostic_keeps_the_newest_events() {
+        let dir = tempfile::tempdir().unwrap();
+        let registry = TimelineRegistry::with_path(dir.path().join("t.ndjson"));
+        let total = MAX_DIAGNOSTIC_EVENTS as u64 + 10;
+        let extra = (1..=total).map(|i| event(i, "log", "info", "x")).collect();
+        let bundle = registry.diagnostic("/p", extra).unwrap();
+        assert_eq!(bundle.events.len(), MAX_DIAGNOSTIC_EVENTS);
+        assert_eq!(bundle.events.last().unwrap().id, total);
+        assert_eq!(bundle.events[0].id, 11);
+    }
+
+    #[test]
+    fn health_is_recorded_only_when_it_changes() {
+        let snapshot = |level: &str| Snapshot {
+            projects: serde_json::from_value(serde_json::json!([{
+                "path": "/p", "name": "p", "active": true, "frameworks": [],
+                "containers": [], "ports": [], "hasCompose": false,
+                "composeRunning": false,
+                "services": [{
+                    "id": "s", "kind": "process", "name": "web", "ports": [80],
+                    "managed": false, "isHttp": true,
+                    "health": { "level": level },
+                }],
+            }]))
+            .unwrap(),
+            ..Snapshot::default()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let registry = TimelineRegistry::with_path(dir.path().join("t.ndjson"));
+        let (ok, down) = (snapshot("ok"), snapshot("down"));
+        registry.observe_snapshot(&Snapshot::default(), &ok);
+        registry.observe_snapshot(&ok, &ok);
+        registry.observe_snapshot(&ok, &down);
+        registry.observe_snapshot(&down, &down);
+        let levels: Vec<String> = registry
+            .events("/p", 100)
+            .into_iter()
+            .map(|e| e.level)
+            .collect();
+        assert_eq!(levels, ["ok", "down"]);
     }
 }

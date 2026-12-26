@@ -40,16 +40,17 @@ Stack: Tauri v2, Rust 2021, React 19, strict TypeScript, and CSS. The root npm w
 | `preflight.rs` | Read-only plan and executable/cwd/port/Docker/Compose/health checks. |
 | `session.rs` | Atomic process identity ledger and conservative recovery. |
 | `launch.rs` | Validated loopback/Android Studio/Xcode launch targets. |
-| `timeline.rs` | Bounded structured timeline, disk rotation, local masking, diagnostics. |
+| `timeline.rs` | Bounded structured timeline, disk rotation and restore, diagnostics. |
+| `mask.rs` | Secret masking for logs, timeline and diagnostics. |
 | `backup.rs` | Versioned config export, preview validation, selective import, pre-import backup. |
 | `updater.rs` | Manifest v1 canonical payload, Ed25519 verification, trusted keys and channel/version checks. |
 | `update_recovery.rs` | Startup recovery of the Node installer journal, OS lock, bundle hash and conservative rollback. |
-| `tools.rs` | Confirmed, escaped handoff to dev-finder and local Code Intelligence. |
+| `tools.rs` | Confirmed handoff to a running, loopback-only Code Intelligence. |
 | `notify.rs`, `state.rs`, `commands.rs`, `lib.rs` | Notifications, shared state, IPC wrappers, app/tray/plugin wiring. |
 
 ## Scheduling and snapshot flow
 
-Default cadences are ports/processes/health 3 s, Docker `ps` 5 s, Docker stats 15 s, Git 20 s, and discovery 10 min.
+Default cadences are ports/processes/health 3 s, Docker `ps` 5 s, Docker stats 15 s, Git 20 s, and discovery 10 min. While the panel is hidden, port/process/health polling slows to three times the configured interval (at most 15 s unless configured longer).
 
 1. Due collectors produce isolated data; a failure is recorded without stopping other sources.
 2. `link.rs` builds an immutable project-centric `Snapshot` and attribution confidence.
@@ -122,7 +123,7 @@ In addition to core snapshot/config/service/Docker/log/app commands, the RC expo
 - Launch: `list_launch_targets`, `save_launch_target`, `open_launch_target`, `open_launch_when_ready`.
 - Timeline: `get_project_timeline`, `create_diagnostic_bundle`.
 - Backup: `export_settings_backup`, `preview_settings_import`, `apply_settings_import`.
-- Tools/update: dev-finder, Code Intelligence, and `check_for_update`, `get_install_recovery`.
+- Tools/update: Code Intelligence and `check_for_update`, `get_install_recovery`.
 
 Events include snapshot/toast/pause/log/managed-exit and preset progress channels.
 

@@ -1,5 +1,5 @@
 //! Dev Cockpit — always-visible macOS dev environment dashboard.
-//! App wiring: tray, panel window behavior, global shortcut, plugins,
+//! App wiring: tray, panel window behavior, plugins,
 //! background monitor.
 
 pub mod backup;
@@ -8,6 +8,7 @@ pub mod config;
 pub mod control;
 pub mod launch;
 pub mod logs;
+pub mod mask;
 pub mod models;
 pub mod monitor;
 pub mod notify;
@@ -82,7 +83,7 @@ fn toggle_panel(app: &AppHandle, anchor: Option<tauri::Rect>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let app_config = config::load();
+    let (app_config, startup_notice) = config::load();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -93,7 +94,7 @@ pub fn run() {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
         ))
-        .manage(AppState::new(app_config))
+        .manage(AppState::new(app_config, startup_notice))
         .manage(update_recovery::RecoveryStatus(std::sync::Mutex::new(
             "recovering".into(),
         )))
@@ -137,8 +138,6 @@ pub fn run() {
             commands::apply_settings_import,
             commands::check_for_update,
             commands::get_install_recovery,
-            commands::launch_dev_finder,
-            commands::get_dev_finder_command,
             commands::open_code_intelligence,
         ])
         .setup(|app| {

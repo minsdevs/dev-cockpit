@@ -82,8 +82,8 @@ At next launch:
 - Address-aware port conflict detection.
 - Bounded logs with filter, pause, clear, copy, and follow.
 - Native/dev notifications with cooldown, startup and sleep/wake grace.
-- Menu-bar count/tooltip, pin, global shortcut, single instance, themes, launch-at-login.
-- External project handoff to dev-finder and localhost-only Code Intelligence route with confirmation.
+- Menu-bar count/tooltip, pin, single instance, themes, launch-at-login.
+- Project handoff to a localhost-only Code Intelligence with confirmation; reports when it is not running.
 
 ## 10. Local persistence
 

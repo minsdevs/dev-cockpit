@@ -9,7 +9,7 @@ use dev_cockpit_lib::scan::{docker, git, link, ports, procs, projects};
 
 fn main() {
     let json = std::env::args().any(|a| a == "--json");
-    let cfg = dev_cockpit_lib::config::load();
+    let (cfg, _) = dev_cockpit_lib::config::load();
 
     let t0 = std::time::Instant::now();
     let listeners = match ports::scan() {
