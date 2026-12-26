@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { withConfirmation } from "./confirm";
 import { ipc } from "./ipc";
 import {
   useClock,
@@ -79,18 +80,10 @@ export default function App() {
   const cb: ProjectCallbacks = useMemo(
     () => ({
       onStop: (pid, force, confirmed) => {
-        ipc.stopService(pid, force ?? false, confirmed).catch((e) => {
-          const msg = String(e);
-          if (msg.startsWith("confirmation_required:")) {
-            // Show confirmation dialog for low-attribution processes
-            const detail = msg.slice("confirmation_required:".length);
-            if (window.confirm(`⚠️ Stop process?\n\n${detail}`)) {
-              ipc.stopService(pid, force ?? false, true).catch((e2) => push(String(e2)));
-            }
-          } else {
-            push(msg);
-          }
-        });
+        withConfirmation(
+          (ok) => ipc.stopService(pid, force ?? false, ok || confirmed),
+          (detail) => window.confirm(`⚠️ Stop process?\n\n${detail}`),
+        ).catch((e) => push(String(e)));
       },
       onStart: (projectPath, serviceName) => {
         ipc
@@ -99,9 +92,11 @@ export default function App() {
           .catch((e) => push(String(e)));
       },
       onRestart: (svc: Service) => {
-        ipc
-          .restartService(svc.pid, svc.projectPath, svc.name)
-          .then(() => push(`Restarting ${svc.name}…`))
+        withConfirmation(
+          (ok) => ipc.restartService(svc.pid, svc.projectPath, svc.name, ok),
+          (detail) => window.confirm(`⚠️ Stop and restart process?\n\n${detail}`),
+        )
+          .then((done) => done && push(`Restarting ${svc.name}…`))
           .catch((e) => push(String(e)));
       },
       onOpenLogs: openLogs,
@@ -206,6 +201,16 @@ export default function App() {
       </header>
 
       <main className="main">
+        {view.withoutRemote.length > 0 && (
+          <section className="remote-summary" aria-label="원격 저장소 없음">
+            <strong>원격 저장소 없음 <span>({view.withoutRemote.length})</span></strong>
+            {view.withoutRemote.map((project) => (
+              <button key={project.path} title={project.path} onClick={() => setQuery(project.path)}>
+                {project.name}
+              </button>
+            ))}
+          </section>
+        )}
         {snapshot.conflicts.length > 0 && (
           <div className="banner">
             {snapshot.conflicts.map((c) => (
@@ -407,7 +412,8 @@ function selectView(snapshot: Snapshot, q: string, config: AppConfig | null) {
   const showIdle = config?.showIdleProjects !== false;
   const activeProjects = projects.filter((p) => p.active);
   const idleProjects = showIdle ? projects.filter((p) => !p.active) : [];
-  return { activeProjects, idleProjects, orphans, unlinked, others };
+  const withoutRemote = projects.filter((p) => (p.active || showIdle) && p.git?.remoteConfigured === false);
+  return { activeProjects, idleProjects, withoutRemote, orphans, unlinked, others };
 }
 
 function OtherRow({ svc }: { svc: Service }) {

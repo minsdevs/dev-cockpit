@@ -16,8 +16,12 @@ export const ipc = {
     invoke<void>("stop_service", { pid, force, confirmed: confirmed ?? false }),
   startService: (projectPath: string, serviceName: string) =>
     invoke<string>("start_service", { projectPath, serviceName }),
-  restartService: (pid: number | null, projectPath: string | null, serviceName: string) =>
-    invoke<void>("restart_service", { pid, projectPath, serviceName }),
+  restartService: (
+    pid: number | null,
+    projectPath: string | null,
+    serviceName: string,
+    confirmed?: boolean,
+  ) => invoke<void>("restart_service", { pid, projectPath, serviceName, confirmed }),
   dockerAction: (id: string, action: string) =>
     invoke<void>("docker_action", { id, action }),
   composeAction: (projectPath: string, action: string) =>
@@ -70,10 +74,6 @@ export const ipc = {
   checkForUpdate: () => invoke<UpdateInfo | null>("check_for_update"),
   getInstallRecovery: () => invoke<string>("get_install_recovery"),
   // External tools
-  launchDevFinder: (projectPath: string) =>
-    invoke<ToolLaunchResult>("launch_dev_finder", { projectPath }),
-  getDevFinderCommand: (projectPath: string) =>
-    invoke<ToolLaunchResult>("get_dev_finder_command", { projectPath }),
   openCodeIntelligence: (projectPath: string, baseUrl?: string) =>
     invoke<ToolLaunchResult>("open_code_intelligence", { projectPath, baseUrl }),
 };

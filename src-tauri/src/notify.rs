@@ -20,6 +20,60 @@ struct SvcSnap {
     port: u16,
     project: Option<String>,
     level: Option<HealthLevel>,
+    /// Consecutive failed probes; only moves when a probe actually ran.
+    failures: u32,
+}
+
+/// How many separate failed probes it takes before we alert.
+const DOWN_PROBES_BEFORE_ALERT: u32 = 2;
+
+/// Down-tracking for one service across ticks.
+#[derive(Debug, Default)]
+struct DownTrack {
+    /// Failed probes seen so far.
+    probes: u32,
+    /// `failures` value at the last counted probe, so a result carried over
+    /// from an earlier tick is not counted twice.
+    last_failures: u32,
+    alerted: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum HealthChange {
+    Failed,
+    Recovered,
+}
+
+impl DownTrack {
+    /// Feed one tick. `may_alert` is false while the user is stopping the
+    /// service or the alert is switched off.
+    fn step(
+        &mut self,
+        level: Option<HealthLevel>,
+        failures: u32,
+        may_alert: bool,
+    ) -> Option<HealthChange> {
+        match level {
+            // No probe has finished yet: neither a failure nor a recovery.
+            None => None,
+            Some(HealthLevel::Down) => {
+                if self.probes == 0 || failures != self.last_failures {
+                    self.probes = self.probes.saturating_add(1);
+                    self.last_failures = failures;
+                }
+                if self.probes >= DOWN_PROBES_BEFORE_ALERT && !self.alerted && may_alert {
+                    self.alerted = true;
+                    return Some(HealthChange::Failed);
+                }
+                None
+            }
+            Some(_) => {
+                let recovered = self.alerted;
+                *self = Self::default();
+                recovered.then_some(HealthChange::Recovered)
+            }
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -37,8 +91,7 @@ pub struct Notifier {
     prev: Option<Observed>,
     ticks: u64,
     cooldowns: HashMap<String, u64>,
-    health_fails: HashMap<String, u32>,
-    alerted_down: HashSet<String>,
+    down: HashMap<String, DownTrack>,
 }
 
 pub fn service_key(project: &Option<String>, name: &str, port: u16) -> String {
@@ -69,6 +122,7 @@ impl Notifier {
                     port,
                     project,
                     level: s.health.level,
+                    failures: s.health.consecutive_failures,
                 },
             );
         };
@@ -138,46 +192,35 @@ impl Notifier {
 
         // --- health transitions ---
         for (key, svc) in &cur.services {
-            match svc.level {
-                Some(HealthLevel::Down) => {
-                    let n = self.health_fails.entry(key.clone()).or_insert(0);
-                    *n += 1;
-                    let was_ok = prev
-                        .services
-                        .get(key)
-                        .map(|p| !matches!(p.level, Some(HealthLevel::Down)))
-                        .unwrap_or(false);
-                    if *n >= 2 && was_ok && cfg.health_failed && !state.is_suppressed(key) {
-                        self.alerted_down.insert(key.clone());
-                        fire.push((
-                            format!("health|{key}"),
-                            "Health check failed".into(),
-                            format!(
-                                "{} :{} is not accepting connections{}",
-                                svc.name,
-                                svc.port,
-                                svc.project
-                                    .as_ref()
-                                    .map(|p| format!(" — {p}"))
-                                    .unwrap_or_default()
-                            ),
-                        ));
-                    }
-                }
-                _ => {
-                    self.health_fails.remove(key);
-                    if self.alerted_down.remove(key) && cfg.recovered {
-                        fire.push((
-                            format!("recover|{key}"),
-                            "Recovered".into(),
-                            format!("{} :{} is healthy again", svc.name, svc.port),
-                        ));
-                    }
-                }
+            let may_alert = cfg.health_failed && !state.is_suppressed(key);
+            match self
+                .down
+                .entry(key.clone())
+                .or_default()
+                .step(svc.level, svc.failures, may_alert)
+            {
+                Some(HealthChange::Failed) => fire.push((
+                    format!("health|{key}"),
+                    "Health check failed".into(),
+                    format!(
+                        "{} :{} is not accepting connections{}",
+                        svc.name,
+                        svc.port,
+                        svc.project
+                            .as_ref()
+                            .map(|p| format!(" — {p}"))
+                            .unwrap_or_default()
+                    ),
+                )),
+                Some(HealthChange::Recovered) if cfg.recovered => fire.push((
+                    format!("recover|{key}"),
+                    "Recovered".into(),
+                    format!("{} :{} is healthy again", svc.name, svc.port),
+                )),
+                _ => {}
             }
         }
-        self.health_fails
-            .retain(|k, _| cur.services.contains_key(k));
+        self.down.retain(|k, _| cur.services.contains_key(k));
 
         // --- containers ---
         if cfg.container_stopped {
@@ -305,4 +348,53 @@ fn osascript_notify(title: &str, body: &str) {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DOWN: Option<HealthLevel> = Some(HealthLevel::Down);
+    const OK: Option<HealthLevel> = Some(HealthLevel::Ok);
+
+    #[test]
+    fn alerts_once_on_second_failed_probe_then_recovers() {
+        let mut t = DownTrack::default();
+        assert_eq!(t.step(OK, 0, true), None);
+        assert_eq!(t.step(DOWN, 1, true), None);
+        assert_eq!(t.step(DOWN, 2, true), Some(HealthChange::Failed));
+        assert_eq!(t.step(DOWN, 3, true), None);
+        assert_eq!(t.step(OK, 0, true), Some(HealthChange::Recovered));
+        assert_eq!(t.step(OK, 0, true), None);
+    }
+
+    #[test]
+    fn carried_over_result_is_one_probe() {
+        let mut t = DownTrack::default();
+        for _ in 0..5 {
+            assert_eq!(t.step(DOWN, 1, true), None);
+        }
+        assert_eq!(t.step(DOWN, 2, true), Some(HealthChange::Failed));
+    }
+
+    #[test]
+    fn missing_probe_keeps_the_streak() {
+        let mut t = DownTrack::default();
+        assert_eq!(t.step(DOWN, 1, true), None);
+        assert_eq!(t.step(None, 0, true), None);
+        assert_eq!(t.step(DOWN, 2, true), Some(HealthChange::Failed));
+        assert_eq!(t.step(None, 0, true), None);
+        assert_eq!(t.step(OK, 0, true), Some(HealthChange::Recovered));
+    }
+
+    #[test]
+    fn suppressed_failure_alerts_later_and_never_recovers_unannounced() {
+        let mut t = DownTrack::default();
+        assert_eq!(t.step(DOWN, 1, false), None);
+        assert_eq!(t.step(DOWN, 2, false), None);
+        assert_eq!(t.step(OK, 0, false), None);
+        assert_eq!(t.step(DOWN, 1, false), None);
+        assert_eq!(t.step(DOWN, 2, false), None);
+        assert_eq!(t.step(DOWN, 3, true), Some(HealthChange::Failed));
+    }
 }

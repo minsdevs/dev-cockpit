@@ -73,8 +73,15 @@ pub fn restart_service(
     pid: Option<i32>,
     project_path: Option<String>,
     service_name: String,
+    confirmed: Option<bool>,
 ) -> Result<(), String> {
-    control::restart_service(&app, pid, project_path, service_name)
+    control::restart_service(
+        &app,
+        pid,
+        project_path,
+        service_name,
+        confirmed.unwrap_or(false),
+    )
 }
 
 #[tauri::command]
@@ -458,23 +465,6 @@ pub fn get_install_recovery(
 // ---------------------------------------------------------------------------
 // external tools
 // ---------------------------------------------------------------------------
-
-/// Launch dev-finder in a terminal with `--project <path>`.
-/// The path is passed via argv, never interpolated into a shell string.
-#[tauri::command]
-pub fn launch_dev_finder(
-    state: State<'_, AppState>,
-    project_path: String,
-) -> crate::tools::ToolLaunchResult {
-    let cfg = state.config_clone();
-    crate::tools::launch_dev_finder(&project_path, &cfg.terminal_app)
-}
-
-/// Get the dev-finder command string for clipboard copy.
-#[tauri::command]
-pub fn get_dev_finder_command(project_path: String) -> crate::tools::ToolLaunchResult {
-    crate::tools::dev_finder_command(&project_path)
-}
 
 /// Open project in Code Intelligence via browser URL flow.
 #[tauri::command]

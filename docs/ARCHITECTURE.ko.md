@@ -40,16 +40,17 @@ Tauri v2, Rust 2021, React 19, strict TypeScript와 CSS를 사용합니다. 루�
 | `preflight.rs` | 읽기 전용 plan과 executable/cwd/port/Docker/Compose/health 검사. |
 | `session.rs` | atomic process identity 원장과 보수적 복구. |
 | `launch.rs` | 검증된 loopback/Android Studio/Xcode 실행 대상. |
-| `timeline.rs` | 상한 structured timeline, disk rotation, local masking, diagnostics. |
+| `timeline.rs` | 상한 structured timeline, disk rotation·복원, diagnostics. |
+| `mask.rs` | log·timeline·diagnostics의 비밀값 마스킹. |
 | `backup.rs` | version config export, preview 검증, 선택 import, 이전 backup. |
 | `updater.rs` | Manifest v1 canonical payload, Ed25519 검증, 신뢰키 및 채널/version 검사. |
 | `update_recovery.rs` | Node installer journal의 시작 시 복구, OS lock, bundle hash 및 보수적 rollback. |
-| `tools.rs` | 확인·escape 후 dev-finder와 local Code Intelligence로 전달. |
+| `tools.rs` | 확인 후 실행 중인 loopback Code Intelligence로 전달. |
 | `notify.rs`, `state.rs`, `commands.rs`, `lib.rs` | 알림, 공유 상태, IPC wrapper, app/tray/plugin wiring. |
 
 ## Scheduling과 snapshot flow
 
-기본 주기는 port/process/health 3초, Docker `ps` 5초, Docker stats 15초, Git 20초, discovery 10분입니다.
+기본 주기는 port/process/health 3초, Docker `ps` 5초, Docker stats 15초, Git 20초, discovery 10분입니다. Panel이 숨겨져 있으면 port/process/health 주기를 설정값의 3배(더 길게 설정하지 않았다면 최대 15초)로 늦춥니다.
 
 1. 시간이 된 collector가 격리된 데이터를 만들며 실패는 다른 source를 중단하지 않고 기록합니다.
 2. `link.rs`가 불변 project-centric `Snapshot`과 귀속 신뢰도를 만듭니다.
@@ -122,7 +123,7 @@ Live log buffer는 메모리에 있고 structured timeline event는 rotation과 
 - Launch: `list_launch_targets`, `save_launch_target`, `open_launch_target`, `open_launch_when_ready`.
 - Timeline: `get_project_timeline`, `create_diagnostic_bundle`.
 - Backup: `export_settings_backup`, `preview_settings_import`, `apply_settings_import`.
-- Tool/update: dev-finder, Code Intelligence, `check_for_update`, `get_install_recovery`.
+- Tool/update: Code Intelligence, `check_for_update`, `get_install_recovery`.
 
 Event는 snapshot/toast/pause/log/managed-exit와 preset progress channel을 포함합니다.
 

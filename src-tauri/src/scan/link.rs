@@ -80,6 +80,58 @@ fn canon(p: &str) -> String {
         .unwrap_or_else(|_| p.trim_end_matches('/').to_string())
 }
 
+/// Owners of one port that really get in each other's way. Listening side by
+/// side is fine when the addresses never overlap or when the processes share
+/// one inherited socket (a server and its workers).
+fn conflicting_owners(
+    entries: Vec<ConflictEntry>,
+    procs: &HashMap<i32, ProcInfo>,
+) -> Vec<ConflictEntry> {
+    // One owner per process (containers have no pid here, so go by name).
+    let mut owners: Vec<(ConflictEntry, Vec<String>)> = Vec::new();
+    for e in entries {
+        let same = |o: &ConflictEntry| o.pid == e.pid && (e.pid != 0 || o.process == e.process);
+        match owners.iter_mut().find(|(o, _)| same(o)) {
+            Some((_, addrs)) => addrs.push(e.addr),
+            None => {
+                let addrs = vec![e.addr.clone()];
+                owners.push((e, addrs));
+            }
+        }
+    }
+    let ppid = |pid: i32| procs.get(&pid).and_then(|p| p.ppid);
+    let clash = |a: &(ConflictEntry, Vec<String>), b: &(ConflictEntry, Vec<String>)| {
+        let (pa, pb) = (a.0.pid, b.0.pid);
+        if pa != 0 && pb != 0 {
+            let parent_and_child = ppid(pa) == Some(pb) || ppid(pb) == Some(pa);
+            let siblings = ppid(pa).is_some_and(|p| p > 1) && ppid(pa) == ppid(pb);
+            if parent_and_child || (siblings && a.1.iter().any(|addr| b.1.contains(addr))) {
+                return false;
+            }
+        }
+        a.1.iter()
+            .any(|x| b.1.iter().any(|y| addresses_overlap(x, y)))
+    };
+    let involved: Vec<bool> = (0..owners.len())
+        .map(|i| (0..owners.len()).any(|j| i != j && clash(&owners[i], &owners[j])))
+        .collect();
+    owners
+        .into_iter()
+        .zip(involved)
+        .filter_map(|((entry, _), hit)| hit.then_some(entry))
+        .collect()
+}
+
+/// Could one `localhost:port` or LAN request end up at either address?
+fn addresses_overlap(a: &str, b: &str) -> bool {
+    let host = |addr: &str| addr.rsplit_once(':').map_or("", |(h, _)| h).to_string();
+    let wildcard = |h: &str| matches!(h, "*" | "0.0.0.0" | "[::]");
+    // `localhost` resolves to both families, so they count as one address.
+    let loopback = |h: &str| h.starts_with("127.") || matches!(h, "[::1]" | "localhost");
+    let (a, b) = (host(a), host(b));
+    a == b || wildcard(&a) || wildcard(&b) || (loopback(&a) && loopback(&b))
+}
+
 pub fn assemble(input: LinkInput<'_>) -> Snapshot {
     let now = now_ms();
     let cfg = input.config;
@@ -647,21 +699,8 @@ pub fn assemble(input: LinkInput<'_>) -> Snapshot {
     let conflicts: Vec<PortConflict> = port_owners
         .into_iter()
         .filter_map(|(port, entries)| {
-            let mut owners: Vec<ConflictEntry> = Vec::new();
-            let mut seen_pid: HashSet<i32> = HashSet::new();
-            for e in entries {
-                if e.pid == 0 || seen_pid.insert(e.pid) {
-                    owners.push(e);
-                }
-            }
-            if owners.len() > 1 {
-                Some(PortConflict {
-                    port,
-                    entries: owners,
-                })
-            } else {
-                None
-            }
+            let entries = conflicting_owners(entries, input.procs);
+            (!entries.is_empty()).then_some(PortConflict { port, entries })
         })
         .collect();
 
@@ -909,6 +948,51 @@ mod tests {
             .orphan_services
             .iter()
             .any(|s| s.framework_key.as_deref() == Some("postgres")));
+    }
+
+    #[test]
+    fn only_real_port_clashes_are_reported() {
+        let entry = |pid: i32, name: &str, addr: &str| ConflictEntry {
+            pid,
+            process: name.into(),
+            project: None,
+            addr: addr.into(),
+        };
+        let mut procs = HashMap::new();
+        for (pid, ppid) in [(10, 1), (11, 10), (12, 10), (20, 1)] {
+            let mut p = proc_info(pid, "node", "node", "/");
+            p.ppid = Some(ppid);
+            procs.insert(pid, p);
+        }
+        let pids = |entries: Vec<ConflictEntry>| -> Vec<i32> {
+            conflicting_owners(entries, &procs)
+                .iter()
+                .map(|e| e.pid)
+                .collect()
+        };
+        // Two unrelated servers, wildcard against loopback and v4 against v6.
+        let (a, b) = (entry(10, "a", "*:3000"), entry(20, "b", "127.0.0.1:3000"));
+        assert_eq!(pids(vec![a.clone(), b.clone()]), [10, 20]);
+        let v6 = entry(10, "a", "[::1]:3000");
+        assert_eq!(pids(vec![v6, b.clone()]), [10, 20]);
+        // A master and its workers share one socket.
+        let worker = entry(11, "a", "*:3000");
+        let sibling = entry(12, "a", "*:3000");
+        assert!(pids(vec![worker, sibling.clone()]).is_empty());
+        assert!(pids(vec![a.clone(), sibling]).is_empty());
+        // Different interfaces never meet.
+        let lan = entry(10, "a", "192.168.0.5:53");
+        assert!(pids(vec![lan, entry(20, "b", "127.0.0.1:53")]).is_empty());
+        // One container published on both address families.
+        let c = entry(0, "container db", "*:5432");
+        assert!(pids(vec![c.clone(), c]).is_empty());
+        // Bystanders are left out of the report.
+        let lan = entry(12, "c", "10.0.0.5:3000");
+        let lan2 = entry(20, "b", "127.0.0.1:3000");
+        assert_eq!(
+            pids(vec![entry(10, "a", "[::1]:3000"), lan, lan2]),
+            [10, 20]
+        );
     }
 
     #[test]

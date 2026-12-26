@@ -33,8 +33,8 @@ fn find_service_by_pid(snapshot: &Snapshot, pid: i32) -> Option<crate::models::S
 // ---------------------------------------------------------------------------
 
 /// SIGTERM (or SIGKILL when `force`) a detected dev process. Kills the whole
-/// process group when the target leads its own group, so `npm run dev` trees
-/// die together. Escalates to SIGKILL automatically after a grace period.
+/// process group when the target leads it or when we started that group, so
+/// `npm run dev` trees die together; otherwise only the process itself. Escalates to SIGKILL automatically after a grace period.
 ///
 /// Safety: low-attribution or system processes require explicit `confirmed`
 /// flag to prevent accidental termination of unrelated processes.
@@ -107,17 +107,22 @@ pub fn stop_pid(app: &AppHandle, pid: i32, force: bool, confirmed: bool) -> Resu
             ),
         );
     }
-    signal_tree(pid, if force { libc::SIGKILL } else { libc::SIGTERM })?;
+    let groups = managed_pgids(&state);
+    signal_tree(
+        pid,
+        if force { libc::SIGKILL } else { libc::SIGTERM },
+        &groups,
+    )?;
 
     if !force {
         // Escalate if it ignores SIGTERM.
         let app2 = app.clone();
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(Duration::from_secs(5)).await;
-            if procs::alive(pid) {
-                let _ = signal_tree(pid, libc::SIGKILL);
-            }
             let state = app2.state::<AppState>();
+            if procs::alive(pid) {
+                let _ = signal_tree(pid, libc::SIGKILL, &managed_pgids(&state));
+            }
             state.request_scan();
         });
     }
@@ -146,7 +151,7 @@ pub fn stop_owned_managed(app: &AppHandle, pid: i32) -> Result<(), String> {
             &format!("Preset-owned stop requested for pid {pid}."),
         );
     }
-    signal_tree(pid, libc::SIGTERM)?;
+    signal_tree(pid, libc::SIGTERM, &[child.pgid])?;
     let app2 = app.clone();
     let managed_id = child.id.clone();
     tauri::async_runtime::spawn(async move {
@@ -159,21 +164,41 @@ pub fn stop_owned_managed(app: &AppHandle, pid: i32) -> Result<(), String> {
             .get(&managed_id)
             .is_some_and(|current| current.pid == pid && !current.read_only);
         if still_owned && procs::alive(pid) {
-            let _ = signal_tree(pid, libc::SIGKILL);
+            let _ = signal_tree(pid, libc::SIGKILL, &[child.pgid]);
         }
         state.request_scan();
     });
     state.request_scan();
     Ok(())
 }
-/// Send a signal to the pid's process group when it leads its own group,
-/// otherwise to the single pid. Never touches our own group.
-fn signal_tree(pid: i32, sig: i32) -> Result<(), String> {
-    let my_pgid = unsafe { libc::getpgid(0) };
-    let target_pgid = procs::pgid_of(pid);
+
+/// Whether stopping `pid` may take its whole process group down. A process
+/// that merely sits in somebody else's group (a shell script, an editor)
+/// must not drag its neighbours along.
+fn may_signal_group(pid: i32, pgid: i32, own_pgid: i32, managed_pgids: &[i32]) -> bool {
+    pgid > 1 && pgid != own_pgid && (pgid == pid || managed_pgids.contains(&pgid))
+}
+
+/// Process groups that Dev Cockpit started itself.
+fn managed_pgids(state: &AppState) -> Vec<i32> {
+    state
+        .managed
+        .lock()
+        .expect("managed lock")
+        .values()
+        .filter(|child| !child.read_only)
+        .map(|child| child.pgid)
+        .collect()
+}
+
+/// Send a signal to the pid's process group when `may_signal_group` allows
+/// it, otherwise to the single pid. Never touches our own group.
+fn signal_tree(pid: i32, sig: i32, managed_pgids: &[i32]) -> Result<(), String> {
+    let own_pgid = unsafe { libc::getpgid(0) };
+    let pgid = procs::pgid_of(pid);
     let r = unsafe {
-        if target_pgid > 1 && target_pgid != my_pgid {
-            libc::killpg(target_pgid, sig)
+        if may_signal_group(pid, pgid, own_pgid, managed_pgids) {
+            libc::killpg(pgid, sig)
         } else {
             libc::kill(pid, sig)
         }
@@ -382,6 +407,7 @@ pub fn restart_service(
     pid: Option<i32>,
     project_path: Option<String>,
     service_name: String,
+    confirmed: bool,
 ) -> Result<(), String> {
     let state = app.state::<AppState>();
     let snapshot = state.snapshot_clone();
@@ -409,19 +435,34 @@ pub fn restart_service(
     let name = svc.name.clone();
     let project = svc.project_path.clone();
 
+    // A managed service is gone only when its whole group is.
+    let old_pid = svc.pid.unwrap_or(0);
+    let old_group = {
+        let pgid = procs::pgid_of(old_pid);
+        managed_pgids(&state).contains(&pgid).then_some(pgid)
+    };
     if let Some(p) = svc.pid {
-        stop_pid(app, p, false, true)?; // restart implies confirmed
+        // Same safety gate as Stop: restarting kills the process too.
+        stop_pid(app, p, false, confirmed)?;
     }
 
     let app2 = app.clone();
     tauri::async_runtime::spawn(async move {
-        // Wait for the old process (and its ports) to disappear.
-        let old_pid = svc.pid.unwrap_or(0);
-        for _ in 0..24 {
-            if old_pid == 0 || !procs::alive(old_pid) {
+        // Wait for the old process (and its ports) to disappear. Stop sends
+        // SIGKILL after 5 s, so give that a moment to land as well.
+        let still_running = || procs::alive(old_pid) || old_group.is_some_and(procs::group_alive);
+        for _ in 0..32 {
+            if !still_running() {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        if still_running() {
+            let _ = app2.emit(
+                "toast",
+                format!("Restart cancelled: pid {old_pid} is still running"),
+            );
+            return;
         }
         tokio::time::sleep(Duration::from_millis(400)).await;
         if let Err(e) = spawn_managed(&app2, &command, &dir, &name, project, None) {
@@ -550,7 +591,7 @@ pub fn open_url(url: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn is_loopback_url(url: &str) -> bool {
+pub(crate) fn is_loopback_url(url: &str) -> bool {
     let Some(rest) = url
         .strip_prefix("http://")
         .or_else(|| url.strip_prefix("https://"))
@@ -615,7 +656,7 @@ pub fn shutdown_managed(state: &AppState) {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_loopback_url, signal_tree};
+    use super::{is_loopback_url, may_signal_group, signal_tree};
     use crate::scan::procs;
     use std::time::Duration;
 
@@ -628,6 +669,43 @@ mod tests {
         assert!(!is_loopback_url("http://127.0.0.1.evil/"));
         assert!(!is_loopback_url("http://user@localhost/"));
         assert!(!is_loopback_url("file:///tmp/index.html"));
+    }
+
+    #[test]
+    fn group_is_signalled_only_for_leaders_and_our_own_groups() {
+        assert!(may_signal_group(200, 200, 50, &[]));
+        assert!(may_signal_group(201, 200, 50, &[200]));
+        assert!(!may_signal_group(201, 200, 50, &[]));
+        assert!(!may_signal_group(201, 200, 50, &[300]));
+        assert!(!may_signal_group(50, 50, 50, &[50]));
+        assert!(!may_signal_group(201, 0, 50, &[]));
+        assert!(!may_signal_group(201, 1, 50, &[1]));
+    }
+
+    #[test]
+    fn stopping_a_group_member_spares_its_neighbours() {
+        use std::os::unix::process::CommandExt;
+        // The leader stands in for a script that started two servers.
+        let mut leader = std::process::Command::new("/bin/sleep")
+            .arg("30")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let group = leader.id() as i32;
+        let mut member = std::process::Command::new("/bin/sleep")
+            .arg("30")
+            .process_group(group)
+            .spawn()
+            .unwrap();
+        let member_pid = member.id() as i32;
+        assert_eq!(procs::pgid_of(member_pid), group);
+
+        signal_tree(member_pid, libc::SIGTERM, &[]).unwrap();
+        member.wait().unwrap();
+        assert!(leader.try_wait().unwrap().is_none(), "neighbour was killed");
+
+        signal_tree(group, libc::SIGTERM, &[]).unwrap();
+        leader.wait().unwrap();
     }
 
     #[test]
@@ -650,7 +728,7 @@ mod tests {
             .spawn()
             .unwrap();
         let cancelled_pid = cancelled.id() as i32;
-        signal_tree(cancelled_pid, libc::SIGTERM).unwrap();
+        signal_tree(cancelled_pid, libc::SIGTERM, &[]).unwrap();
         let _ = cancelled.wait();
         assert!(!procs::group_alive(cancelled_pid));
 
@@ -661,10 +739,10 @@ mod tests {
             .unwrap();
         let forced_pid = forced.id() as i32;
         std::thread::sleep(Duration::from_millis(50));
-        signal_tree(forced_pid, libc::SIGTERM).unwrap();
+        signal_tree(forced_pid, libc::SIGTERM, &[]).unwrap();
         std::thread::sleep(Duration::from_millis(100));
         assert!(procs::group_alive(forced_pid));
-        signal_tree(forced_pid, libc::SIGKILL).unwrap();
+        signal_tree(forced_pid, libc::SIGKILL, &[]).unwrap();
         let _ = forced.wait();
         assert!(!procs::group_alive(forced_pid));
     }

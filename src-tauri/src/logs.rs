@@ -177,7 +177,7 @@ impl LogRegistry {
                         } else {
                             "info".into()
                         },
-                        message: crate::timeline::mask_secrets(&line.line),
+                        message: crate::mask::mask_secrets(&line.line),
                     })
             })
             .collect();

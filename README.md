@@ -46,26 +46,30 @@ See [Additional features and RC record](ADDITIONAL_FEATURES.md) and [Signing and
 
 ## Install and package layout
 
-The npm package that users can execute is the installer package **`@min0504/dev-cockpit@1.0.1`** from [`installer/package.json`](installer/package.json):
+| What is versioned? | Version | Source |
+|---|---|---|
+| Private React/Tauri app workspace | `1.0.1` | [Root manifest](package.json), not published by this workspace |
+| Installer source in this checkout | `1.0.2` | [Installer manifest](installer/package.json) |
+| Published installer (`latest`, checked 2026-11-23) | `@min0504/dev-cockpit@1.0.2` | [npm registry metadata](https://registry.npmjs.org/@min0504%2fdev-cockpit/latest) |
+
+Check the current tag without downloading or executing the installer:
 
 ```bash
-npx @min0504/dev-cockpit@1.0.1
+npm view @min0504/dev-cockpit dist-tags.latest
 ```
 
-`npx @min0504/dev-cockpit` currently resolves the published installer version according to npm rules. The checked-in 1.0.1 installer itself is pinned to the `v1.0.1` Apple Silicon ZIP and a fixed SHA-256; it does not dynamically select the newest GitHub release.
-
-The root [`package.json`](package.json) is also version 1.0.1 but has `"private": true`. It is the React/Tauri source workspace and is **not** the npm installer publication. The `installer/` package contains the `dev-cockpit` executable (`install.js`) published to npm.
+Matching version numbers do not prove the published tarball matches this checkout. The published `1.0.2` metadata lists two packaged files; the checkout's installer manifest names four files for inclusion. The notes below describe historical `1.0.1`, not a test of the published `1.0.2`.
 
 ### Security status of the existing 1.0.1 installer
 
-The existing installer downloads an **unsigned** GitHub artifact, compares it with its pinned SHA-256, extracts it, and removes `com.apple.quarantine` before launch. This is the current behavior and is intended only as an unsigned developer distribution path.
+The historical `1.0.1` installer used an **unsigned** GitHub artifact and a pinned SHA-256. Neither the hash nor a successful install is proof of publisher identity, signing, or notarization.
 
 - SHA-256 detects bytes that differ from the hash embedded in the installer; it is an integrity check, **not publisher identity or macOS code-signing proof**.
 - Removing quarantine bypasses the normal first-launch Gatekeeper quarantine path; it does not make the app signed or notarized.
 - The **published npm 1.0.1** supports only `--dir`, `--no-open`, and help. It deletes an existing app before extraction; it has no previous-app rollback or settings-backup option.
-- The **checked-in RC installer source** (still labeled 1.0.1) adds `--channel`, `--no-preserve`, a legacy `~/.config/dev-cockpit` backup, and `Dev Cockpit.previous.app`. Those changes are not in the public 1.0.1 tarball, and `--channel` still does not alter the pinned download URL. The current app config under macOS Application Support normally survives `.app` replacement independently.
+- For the checked-in `1.0.2`, see the [installer entry point](installer/install.js) and [transaction code](installer/transaction.js). Do not assume those options or safeguards are present in a registry release solely because its version matches.
 
-Options:
+Historical, version-pinned help example (not the latest tag):
 
 ```bash
 npx @min0504/dev-cockpit@1.0.1 --help

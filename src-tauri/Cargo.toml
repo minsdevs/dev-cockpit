@@ -17,10 +17,10 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = ["macos-private-api", "tray-icon", "image-png"] }
 tauri-plugin-notification = "2"
 tauri-plugin-autostart = "2"
-tauri-plugin-global-shortcut = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_yaml = "0.9"
+regex = "1"
 toml = "0.8"
 sysinfo = "0.33"
 libc = "0.2"
@@ -37,4 +37,6 @@ tempfile = "3"
 [profile.release]
 lto = true
 codegen-units = 1
-strip = true
+# rustc 1.97의 strip이 만든 파일을 macOS 27의 dyld가 거부한다
+# ("mis-aligned LINKEDIT string pool"). 매크로 라이브러리도 못 열려 빌드가 멈춘다.
+strip = false

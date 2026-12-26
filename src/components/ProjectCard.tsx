@@ -25,10 +25,7 @@ export function ProjectCard({ project: p, now, cb }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [editingCmd, setEditingCmd] = useState<Service | null>(null);
-  const [toolConfirm, setToolConfirm] = useState<{
-    tool: "dev-finder" | "code-intelligence";
-    path: string;
-  } | null>(null);
+  const [toolConfirm, setToolConfirm] = useState(false);
   const [toolResult, setToolResult] = useState<{ success: boolean; detail: string } | null>(null);
   const [launchTargets, setLaunchTargets] = useState<LaunchTarget[] | null>(null);
   const [launchBusy, setLaunchBusy] = useState(false);
@@ -140,15 +137,7 @@ export function ProjectCard({ project: p, now, cb }: Props) {
           <button
             onClick={() => {
               setMenuOpen(false);
-              setToolConfirm({ tool: "dev-finder", path: p.path });
-            }}
-          >
-            Search in dev-finder…
-          </button>
-          <button
-            onClick={() => {
-              setMenuOpen(false);
-              setToolConfirm({ tool: "code-intelligence", path: p.path });
+              setToolConfirm(true);
             }}
           >
             Analyze in Code Intelligence…
@@ -215,39 +204,14 @@ export function ProjectCard({ project: p, now, cb }: Props) {
       )}
 
       {toolConfirm && (
-        <ToolConfirmDialog
-          tool={toolConfirm.tool}
-          path={toolConfirm.path}
-          onCancel={() => setToolConfirm(null)}
+        <CodeIntelligenceConfirm
+          path={p.path}
+          onCancel={() => setToolConfirm(false)}
           onConfirm={async () => {
-            const { tool, path } = toolConfirm;
-            setToolConfirm(null);
+            setToolConfirm(false);
             try {
-              const result =
-                tool === "dev-finder"
-                  ? await ipc.launchDevFinder(path)
-                  : await ipc.openCodeIntelligence(path);
-              if (!result.success) {
-                setToolResult({ success: false, detail: result.detail });
-              } else {
-                setToolResult({ success: true, detail: result.detail });
-              }
-            } catch (e) {
-              setToolResult({ success: false, detail: String(e) });
-            }
-          }}
-          onCopy={async () => {
-            const { path } = toolConfirm;
-            setToolConfirm(null);
-            try {
-              const result = await ipc.getDevFinderCommand(path);
-              if (result.value) {
-                await navigator.clipboard.writeText(result.value);
-                setToolResult({
-                  success: true,
-                  detail: "Command copied to clipboard",
-                });
-              }
+              const { success, detail } = await ipc.openCodeIntelligence(p.path);
+              setToolResult({ success, detail });
             } catch (e) {
               setToolResult({ success: false, detail: String(e) });
             }
@@ -266,6 +230,7 @@ export function ProjectCard({ project: p, now, cb }: Props) {
 
       {git && (
         <div className="gitline">
+          {git.remoteConfigured === false && <span className="no-remote">원격 없음</span>}
           <span className="branch" title={git.branch}>
             <IconBranch size={10} />
             {git.branch}
@@ -364,41 +329,28 @@ function InlineEdit({
   );
 }
 
-function ToolConfirmDialog({
-  tool,
+function CodeIntelligenceConfirm({
   path,
   onCancel,
   onConfirm,
-  onCopy,
 }: {
-  tool: "dev-finder" | "code-intelligence";
   path: string;
   onCancel: () => void;
   onConfirm: () => void;
-  onCopy: () => void;
 }) {
-  const label = tool === "dev-finder" ? "dev-finder" : "Code Intelligence";
-  const description =
-    tool === "dev-finder"
-      ? "Open an interactive search session in your terminal scoped to this project."
-      : "Open this project in Code Intelligence for analysis (browser).";
-
   return (
     <div className="tool-confirm">
-      <div className="tool-confirm-title">Open in {label}</div>
-      <div className="tool-confirm-desc">{description}</div>
+      <div className="tool-confirm-title">Open in Code Intelligence</div>
+      <div className="tool-confirm-desc">
+        Open this project in Code Intelligence for analysis (browser).
+      </div>
       <div className="tool-confirm-path" title={path}>
         <strong>Path:</strong> <code>{path}</code>
       </div>
       <div className="tool-confirm-actions">
         <button className="text-btn primary" onClick={onConfirm}>
-          {tool === "dev-finder" ? "Launch in Terminal" : "Open in Browser"}
+          Open in Browser
         </button>
-        {tool === "dev-finder" && (
-          <button className="text-btn" onClick={onCopy}>
-            Copy Command
-          </button>
-        )}
         <button className="text-btn" onClick={onCancel}>
           Cancel
         </button>

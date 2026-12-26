@@ -74,6 +74,7 @@ export interface CommitInfo {
 
 export interface GitInfo {
   branch: string;
+  remoteConfigured?: boolean | null;
   dirtyCount: number;
   ahead: number;
   behind: number;
