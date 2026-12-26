@@ -1,5 +1,5 @@
-//! Desktop widget: a small window that sits on the desktop, above the icons
-//! and below every app window. It never takes keyboard focus.
+//! Desktop widgets: small windows that sit on the desktop, above the icons
+//! and below every app window. They never take keyboard focus.
 
 use std::fs;
 use std::path::PathBuf;
@@ -12,9 +12,71 @@ use tauri::menu::CheckMenuItem;
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindow};
 
 use crate::config;
+use crate::models::AppConfig;
 
-pub const LABEL: &str = "widget";
-const WIDTH: f64 = 980.0;
+/// Each widget has its own window, setting, menu item and stored position.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// What is running, which ports are open, recent files.
+    Overview,
+    /// How much of each AI plan is used.
+    Limits,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 2] = [Kind::Overview, Kind::Limits];
+
+    /// Window label, also the id of its tray menu item.
+    pub fn label(self) -> &'static str {
+        match self {
+            Kind::Overview => "widget",
+            Kind::Limits => "limits-widget",
+        }
+    }
+
+    pub fn from_label(label: &str) -> Option<Kind> {
+        Kind::ALL.into_iter().find(|k| k.label() == label)
+    }
+
+    pub fn menu_text(self) -> &'static str {
+        match self {
+            Kind::Overview => "Desktop Widget",
+            Kind::Limits => "AI Limits Widget",
+        }
+    }
+
+    pub fn enabled(self, config: &AppConfig) -> bool {
+        match self {
+            Kind::Overview => config.desktop_widget,
+            Kind::Limits => config.limits_widget,
+        }
+    }
+
+    pub fn toggle(self, config: &mut AppConfig) {
+        let setting = match self {
+            Kind::Overview => &mut config.desktop_widget,
+            Kind::Limits => &mut config.limits_widget,
+        };
+        *setting = !*setting;
+    }
+
+    fn width(self) -> f64 {
+        match self {
+            Kind::Overview => 980.0,
+            Kind::Limits => 560.0,
+        }
+    }
+
+    /// Kept apart from config.json: a position belongs to this Mac's screens
+    /// and must not travel with a settings backup.
+    fn position_path(self) -> PathBuf {
+        config::config_dir().join(match self {
+            Kind::Overview => "widget.json",
+            Kind::Limits => "limits-widget.json",
+        })
+    }
+}
+
 /// Until the page reports how tall its content is.
 const INITIAL_HEIGHT: f64 = 160.0;
 const MIN_HEIGHT: f64 = 60.0;
@@ -23,6 +85,8 @@ const MIN_ROOM: f64 = 200.0;
 /// Space left below the widget when its content reaches the end of the screen.
 const BOTTOM_GAP: f64 = 12.0;
 const MARGIN: f64 = 24.0;
+/// About how tall the limits widget is, to start it above the bottom edge.
+const LIMITS_HEIGHT: f64 = 360.0;
 /// A drag sends a stream of move events; store only where it ended.
 const SAVE_DELAY: Duration = Duration::from_millis(500);
 
@@ -42,7 +106,11 @@ struct Area {
 }
 
 #[derive(Default)]
-pub struct WidgetState {
+pub struct WidgetState([Slot; 2]);
+
+/// What is remembered about one widget while the app runs.
+#[derive(Default)]
+struct Slot {
     /// Where we put the window ourselves; only a move away from it is stored.
     placed: Mutex<Option<Point>>,
     moves: AtomicU64,
@@ -52,21 +120,32 @@ pub struct WidgetState {
 }
 
 impl WidgetState {
-    pub fn set_menu_item(&self, item: CheckMenuItem<tauri::Wry>) {
-        *self.menu_item.lock().expect("widget menu lock") = Some(item);
+    fn of(&self, kind: Kind) -> &Slot {
+        &self.0[kind as usize]
+    }
+
+    pub fn set_menu_item(&self, kind: Kind, item: CheckMenuItem<tauri::Wry>) {
+        *self.of(kind).menu_item.lock().expect("widget menu lock") = Some(item);
     }
 }
 
-/// Open or close the widget so that it matches the setting.
-pub fn sync(app: &AppHandle, enabled: bool) {
+/// Open or close every widget so that it matches its setting.
+pub fn sync(app: &AppHandle, config: &AppConfig) {
+    for kind in Kind::ALL {
+        sync_one(app, kind, kind.enabled(config));
+    }
+}
+
+fn sync_one(app: &AppHandle, kind: Kind, enabled: bool) {
     let state = app.state::<WidgetState>();
-    if let Some(item) = &*state.menu_item.lock().expect("widget menu lock") {
+    let slot = state.of(kind);
+    if let Some(item) = &*slot.menu_item.lock().expect("widget menu lock") {
         let _ = item.set_checked(enabled);
     }
-    match (app.get_webview_window(LABEL), enabled) {
+    match (app.get_webview_window(kind.label()), enabled) {
         (None, true) => {
-            if let Err(e) = open(app, &state) {
-                eprintln!("desktop widget could not be opened: {e}");
+            if let Err(e) = open(app, kind, slot) {
+                eprintln!("{} could not be opened: {e}", kind.label());
             }
         }
         // `close` would only hide it: the app intercepts close requests.
@@ -77,35 +156,36 @@ pub fn sync(app: &AppHandle, enabled: bool) {
     }
 }
 
-fn open(app: &AppHandle, state: &WidgetState) -> tauri::Result<()> {
+fn open(app: &AppHandle, kind: Kind, slot: &Slot) -> tauri::Result<()> {
     use tauri::window::{Effect, EffectState, EffectsBuilder};
 
-    let at = position(load_position(), &areas(app));
-    *state.placed.lock().expect("widget position lock") = Some(at);
-    let win = tauri::WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
-        .title("Dev Cockpit Widget")
-        .inner_size(WIDTH, INITIAL_HEIGHT)
-        .position(at.x, at.y)
-        .decorations(false)
-        .transparent(true)
-        .shadow(false)
-        .resizable(false)
-        .maximizable(false)
-        .minimizable(false)
-        .skip_taskbar(true)
-        .visible(false)
-        .focused(false)
-        .focusable(false)
-        .accept_first_mouse(true)
-        .effects(
-            EffectsBuilder::new()
-                .effect(Effect::Popover)
-                // It is never the key window, so it would always look inactive.
-                .state(EffectState::Active)
-                .radius(18.0)
-                .build(),
-        )
-        .build()?;
+    let at = position(kind, load_position(kind), &areas(app));
+    *slot.placed.lock().expect("widget position lock") = Some(at);
+    let win =
+        tauri::WebviewWindowBuilder::new(app, kind.label(), WebviewUrl::App("index.html".into()))
+            .title(format!("Dev Cockpit {}", kind.menu_text()))
+            .inner_size(kind.width(), INITIAL_HEIGHT)
+            .position(at.x, at.y)
+            .decorations(false)
+            .transparent(true)
+            .shadow(false)
+            .resizable(false)
+            .maximizable(false)
+            .minimizable(false)
+            .skip_taskbar(true)
+            .visible(false)
+            .focused(false)
+            .focusable(false)
+            .accept_first_mouse(true)
+            .effects(
+                EffectsBuilder::new()
+                    .effect(Effect::Popover)
+                    // It is never the key window, so it would always look inactive.
+                    .state(EffectState::Active)
+                    .radius(18.0)
+                    .build(),
+            )
+            .build()?;
     pin_to_desktop(&win)
 }
 
@@ -141,18 +221,23 @@ fn pin_to_desktop(win: &WebviewWindow) -> tauri::Result<()> {
 
 /// Fit the window to its content. The top-left corner stays where it is.
 pub fn resize(win: &WebviewWindow, height: f64) -> Result<(), String> {
-    if win.label() != LABEL || !height.is_finite() {
-        return Err("not the desktop widget".into());
+    let kind = Kind::from_label(win.label()).ok_or("not a desktop widget")?;
+    if !height.is_finite() {
+        return Err("not a height".into());
     }
     let state = win.state::<WidgetState>();
-    *state.content_height.lock().expect("widget height lock") = height;
-    fit(win, height)
+    *state
+        .of(kind)
+        .content_height
+        .lock()
+        .expect("widget height lock") = height;
+    fit(win, kind, height)
 }
 
-fn fit(win: &WebviewWindow, content: f64) -> Result<(), String> {
+fn fit(win: &WebviewWindow, kind: Kind, content: f64) -> Result<(), String> {
     let at = here(win).ok_or("the widget has no position")?;
     let height = visible_height(content, at, &areas(win.app_handle()));
-    win.set_size(LogicalSize::new(WIDTH, height))
+    win.set_size(LogicalSize::new(kind.width(), height))
         .map_err(|e| e.to_string())
 }
 
@@ -181,32 +266,33 @@ fn holds_title(a: &Area, p: Point) -> bool {
         && p.y <= a.y + a.height - 40.0
 }
 
-/// Remember where the user dragged the widget.
-pub fn moved(app: &AppHandle) {
+/// Remember where the user dragged a widget.
+pub fn moved(app: &AppHandle, kind: Kind) {
     let state = app.state::<WidgetState>();
-    let this_move = state.moves.fetch_add(1, Ordering::Relaxed) + 1;
+    let this_move = state.of(kind).moves.fetch_add(1, Ordering::Relaxed) + 1;
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(SAVE_DELAY).await;
         let state = app.state::<WidgetState>();
-        if state.moves.load(Ordering::Relaxed) != this_move {
+        let slot = state.of(kind);
+        if slot.moves.load(Ordering::Relaxed) != this_move {
             return;
         }
-        let Some(win) = app.get_webview_window(LABEL) else {
+        let Some(win) = app.get_webview_window(kind.label()) else {
             return;
         };
         let Some(now) = here(&win) else {
             return;
         };
-        let mut placed = state.placed.lock().expect("widget position lock");
+        let mut placed = slot.placed.lock().expect("widget position lock");
         if placed.is_some_and(|p| (p.x - now.x).abs() < 2.0 && (p.y - now.y).abs() < 2.0) {
             return;
         }
         *placed = Some(now);
-        let _ = save_position(now);
+        let _ = save_position(kind, now);
         // There may now be more or less room below it.
-        let content = *state.content_height.lock().expect("widget height lock");
-        let _ = fit(&win, content);
+        let content = *slot.content_height.lock().expect("widget height lock");
+        let _ = fit(&win, kind, content);
     });
 }
 
@@ -230,44 +316,45 @@ fn areas(app: &AppHandle) -> Vec<Area> {
         .collect()
 }
 
-/// The stored position when its title is still on a screen, else the top
-/// right of the primary screen (the first area).
-fn position(saved: Option<Point>, areas: &[Area]) -> Point {
+/// The stored position when its title is still on a screen, else a corner of
+/// the primary screen (the first area) that the other widget does not start in.
+fn position(kind: Kind, saved: Option<Point>, areas: &[Area]) -> Point {
     let fitted = |p: Point| {
         let a = areas.iter().find(|a| holds_title(a, p))?;
         Some(Point {
-            x: p.x.min(a.x + a.width - WIDTH).max(a.x),
+            x: p.x.min(a.x + a.width - kind.width()).max(a.x),
             y: p.y,
         })
     };
-    saved
-        .and_then(fitted)
-        .unwrap_or_else(|| match areas.first() {
-            Some(a) => Point {
-                x: a.x + a.width - WIDTH - MARGIN,
-                y: a.y + MARGIN,
-            },
-            None => Point {
+    saved.and_then(fitted).unwrap_or_else(|| {
+        let Some(a) = areas.first() else {
+            return Point {
                 x: MARGIN,
                 y: MARGIN * 2.0,
+            };
+        };
+        match kind {
+            Kind::Overview => Point {
+                x: a.x + a.width - kind.width() - MARGIN,
+                y: a.y + MARGIN,
             },
-        })
+            Kind::Limits => Point {
+                x: a.x + MARGIN,
+                y: (a.y + a.height - LIMITS_HEIGHT - MARGIN).max(a.y + MARGIN),
+            },
+        }
+    })
 }
 
-/// Kept apart from config.json: a position belongs to this Mac's screens and
-/// must not travel with a settings backup.
-fn position_path() -> PathBuf {
-    config::config_dir().join("widget.json")
+fn load_position(kind: Kind) -> Option<Point> {
+    serde_json::from_str(&fs::read_to_string(kind.position_path()).ok()?).ok()
 }
 
-fn load_position() -> Option<Point> {
-    serde_json::from_str(&fs::read_to_string(position_path()).ok()?).ok()
-}
-
-fn save_position(at: Point) -> std::io::Result<()> {
-    let tmp = config::config_dir().join("widget.json.tmp");
+fn save_position(kind: Kind, at: Point) -> std::io::Result<()> {
+    let path = kind.position_path();
+    let tmp = path.with_extension("json.tmp");
     fs::write(&tmp, serde_json::to_string(&at)?)?;
-    fs::rename(tmp, position_path())
+    fs::rename(tmp, path)
 }
 
 #[cfg(test)]
@@ -289,7 +376,7 @@ mod tests {
 
     #[test]
     fn starts_at_the_top_right_of_the_primary_screen() {
-        let p = position(None, &[LAPTOP, LEFT_DISPLAY]);
+        let p = position(Kind::Overview, None, &[LAPTOP, LEFT_DISPLAY]);
         assert_eq!(p, Point { x: 508.0, y: 62.0 });
     }
 
@@ -299,10 +386,19 @@ mod tests {
             x: -1000.0,
             y: 300.0,
         };
-        assert_eq!(position(Some(saved), &[LAPTOP, LEFT_DISPLAY]), saved);
-        assert_eq!(position(Some(saved), &[LAPTOP]), position(None, &[LAPTOP]));
+        assert_eq!(
+            position(Kind::Overview, Some(saved), &[LAPTOP, LEFT_DISPLAY]),
+            saved
+        );
+        assert_eq!(
+            position(Kind::Overview, Some(saved), &[LAPTOP]),
+            position(Kind::Overview, None, &[LAPTOP])
+        );
         let below = Point { x: 100.0, y: 890.0 };
-        assert_eq!(position(Some(below), &[LAPTOP]), position(None, &[LAPTOP]));
+        assert_eq!(
+            position(Kind::Overview, Some(below), &[LAPTOP]),
+            position(Kind::Overview, None, &[LAPTOP])
+        );
     }
 
     #[test]
@@ -311,7 +407,7 @@ mod tests {
             x: 1400.0,
             y: 300.0,
         };
-        let p = position(Some(edge), &[LAPTOP]);
+        let p = position(Kind::Overview, Some(edge), &[LAPTOP]);
         assert_eq!(p, Point { x: 532.0, y: 300.0 });
     }
 
@@ -327,7 +423,37 @@ mod tests {
     }
 
     #[test]
+    fn the_two_widgets_start_apart_and_keep_their_own_files() {
+        let overview = position(Kind::Overview, None, &[LEFT_DISPLAY]);
+        let limits = position(Kind::Limits, None, &[LEFT_DISPLAY]);
+        assert_eq!(
+            limits,
+            Point {
+                x: -1896.0,
+                y: 696.0
+            }
+        );
+        assert!(limits.x + Kind::Limits.width() < overview.x);
+        assert_ne!(Kind::Overview.position_path(), Kind::Limits.position_path());
+        for kind in Kind::ALL {
+            assert_eq!(Kind::from_label(kind.label()), Some(kind));
+        }
+        assert_eq!(Kind::from_label("main"), None);
+    }
+
+    #[test]
+    fn a_setting_belongs_to_one_widget() {
+        let mut config = AppConfig::default();
+        Kind::Limits.toggle(&mut config);
+        assert!(Kind::Limits.enabled(&config));
+        assert!(!Kind::Overview.enabled(&config));
+    }
+
+    #[test]
     fn no_screen_information_still_gives_a_visible_position() {
-        assert_eq!(position(None, &[]), Point { x: 24.0, y: 48.0 });
+        assert_eq!(
+            position(Kind::Overview, None, &[]),
+            Point { x: 24.0, y: 48.0 }
+        );
     }
 }

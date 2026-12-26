@@ -100,6 +100,16 @@ export function SettingsView({ config, save, onClose, push }: Props) {
             />
           </div>
           <div className="set-row">
+            <label>
+              AI limits widget <span className="hint">(needs the ai-limits command)</span>
+            </label>
+            <input
+              type="checkbox"
+              checked={config.limitsWidget}
+              onChange={(e) => update({ limitsWidget: e.target.checked })}
+            />
+          </div>
+          <div className="set-row">
             <label>Editor app</label>
             <input
               type="text"

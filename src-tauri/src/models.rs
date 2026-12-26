@@ -325,6 +325,8 @@ pub struct AppConfig {
     pub pinned: bool,
     /// Show the small status window on the desktop.
     pub desktop_widget: bool,
+    /// Show how much of each AI plan is used on the desktop.
+    pub limits_widget: bool,
     /// "stable" | "beta"
     pub update_channel: String,
     pub check_updates: bool,
@@ -350,6 +352,7 @@ impl Default for AppConfig {
             project_overrides: BTreeMap::new(),
             pinned: false,
             desktop_widget: false,
+            limits_widget: false,
             update_channel: "stable".into(),
             check_updates: true,
         }

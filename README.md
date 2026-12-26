@@ -22,6 +22,7 @@ See [Additional features and RC record](ADDITIONAL_FEATURES.md) and [Signing and
 
 - **Project-centric monitoring** — listening ports, process CPU/RSS, Docker state, Git status, health, conflicts, and attribution confidence.
 - **Desktop widget** — an optional small window fixed on the desktop, under all apps: everything that is running or holds a port, what is not responding, and the documents you changed last.
+- **AI limits widget** — an optional second desktop widget: how much of each AI plan is used and when it resets, read from your own `ai-limits` command.
 - **Guarded control** — detected or explicitly configured start commands; process-group stop/restart; confirmation for low-confidence attribution.
 - **Preset planning and execution** — dependency ordering, parallel groups, readiness checks, rollback, and a read-only preflight/dry-run. Start repeats the preflight and starts zero services on a blocking error.
 - **Conservative session recovery** — a local ledger verifies PID, PGID, OS start time, command hash, cwd, and project before reconnecting. Uncertain records are read-only; nothing is automatically restarted.

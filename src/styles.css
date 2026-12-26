@@ -1254,3 +1254,115 @@ p.hint {
   margin: -3px -7px -3px 0;
   font-size: 13px;
 }
+
+/* ------------------------------------------------------- AI limits widget
+   One question per cell: how much is used, and when does it start over. */
+
+.limits table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.limits thead td {
+  width: 168px;
+}
+
+.limits th {
+  font-weight: inherit;
+  text-align: left;
+}
+
+.limits thead th {
+  padding: 0 0 6px 20px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.limits tbody th,
+.limits tbody td {
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.limits tbody td {
+  padding-left: 20px;
+}
+
+.limits tbody tr:last-child > * {
+  padding-bottom: 0;
+}
+
+.limits .dense thead td {
+  width: 140px;
+}
+
+.limits .dense thead th,
+.limits .dense tbody td {
+  padding-left: 14px;
+}
+
+.limits-service {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.limits-service img {
+  width: 26px;
+  height: 26px;
+}
+
+.limits-value {
+  font-size: 13px;
+  line-height: 24px;
+  color: var(--text-2);
+}
+
+.limits-value b {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.3px;
+  color: var(--text-1);
+}
+
+/* The bar carries the state, the number beside it says the same in words. */
+.limits-cell {
+  --level: var(--accent);
+}
+
+.limits-cell.warn {
+  --level: var(--warn);
+}
+
+.limits-cell.down {
+  --level: var(--down);
+}
+
+.limits-bar {
+  height: 7px;
+  margin: 4px 0 3px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--level) 20%, transparent);
+}
+
+.limits-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--level);
+}
+
+.limits .stale img,
+.limits .stale .limits-cell {
+  opacity: 0.5;
+}
+
+.limits-note {
+  padding: 6px 0 4px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text-2);
+}

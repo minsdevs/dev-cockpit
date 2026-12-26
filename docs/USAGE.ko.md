@@ -67,6 +67,7 @@ src-tauri/target/release/bundle/macos/Dev Cockpit.app
 | 패널 → Pause 또는 Tray → Pause Monitoring | 주기 스캔 중지 |
 | 패널 → Refresh 또는 Tray → Rescan Now | 즉시 스캔과 프로젝트 재발견 |
 | Tray → Desktop Widget | 바탕화면 위젯 표시/숨기기 |
+| Tray → AI Limits Widget | AI 한도 위젯 표시/숨기기 |
 
 패널은 **Running**, **Running outside a project**, 연결되지 않은 컨테이너, **Not running**, **Other open ports**, **No remote repository**로 묶어 표시합니다. 한 포트를 두 프로세스가 쓰면 맨 위에 알립니다.
 
@@ -81,6 +82,20 @@ src-tauri/target/release/bundle/macos/Dev Cockpit.app
 - **Recent files**는 홈 폴더에서 최근에 바뀐 문서(PDF·Word·한글·PowerPoint·Excel·iWork) 12개입니다. 한 폴더에서는 3개까지만 나옵니다. 누르면 열립니다. 이름은 Spotlight에서 받고 내용은 읽지 않습니다.
 - **Dev Cockpit** 제목을 끌어 옮깁니다. 위치는 저장됩니다.
 - 위젯이나 **Open panel**을 클릭하면 패널이 열립니다. **Open**은 프로젝트의 웹 주소를 엽니다.
+
+### AI 한도 위젯
+
+**Settings → AI limits widget**을 켭니다. AI 요금제마다 기간별로 얼마나 썼는지, 언제 초기화되는지 보여 줍니다. 막대는 70%부터 노란색, 90%부터 빨간색입니다. 최신이 아닌 값은 흐려지고 언제 값인지 글자로 나옵니다. 칸에 마우스를 올리면 정확한 초기화 시각이 나오고, **AI limits** 제목을 끌면 옮길 수 있습니다.
+
+Dev Cockpit은 AI 서비스에 직접 묻지 않습니다. 사용자가 준비한 명령 `~/.local/bin/ai-limits --widget`을 2분마다 실행합니다(모니터링을 멈춘 동안은 제외). **Refresh**는 `--refresh`를 덧붙입니다. 명령은 다음을 출력합니다.
+
+```json
+{"services": [{"name": "Codex", "plan": "team", "icon": "data:image/png;base64,…",
+  "updatedAt": 1798295454, "failed": false,
+  "limits": [{"group": "", "minutes": 300, "usedPercent": 48, "resetsAt": 1798313454}]}]}
+```
+
+`name`, `limits`, `usedPercent`만 필수입니다. 시각은 1970년부터의 초, `minutes`는 기간의 길이, `group`은 모델별로 따로 세는 서비스의 모델 이름입니다. 마지막 조회가 실패해 옛 값을 낼 때는 `failed`를 켭니다.
 
 ## 3. 서비스와 귀속 안전성
 

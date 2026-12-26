@@ -1,7 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import {
   useClock,
   useConfig,
+  useFitWindow,
   usePausedState,
   useRecentFiles,
   useSnapshot,
@@ -20,20 +21,7 @@ export function DesktopWidget() {
   const now = useClock(30_000);
   const root = useRef<HTMLDivElement | null>(null);
   useTheme(config);
-
-  // The window is exactly as tall as its content, so it never covers desktop
-  // icons with empty space.
-  useEffect(() => {
-    const el = root.current;
-    if (!el) return;
-    const report = () => {
-      ipc.resizeWidget(Math.ceil(el.getBoundingClientRect().height)).catch(() => {});
-    };
-    const observer = new ResizeObserver(report);
-    observer.observe(el);
-    report();
-    return () => observer.disconnect();
-  }, []);
+  useFitWindow(root);
 
   const m = widgetModel(snapshot, paused, config?.showOtherListeners !== false);
   const openPanel = () => ipc.openPanel().catch(() => {});

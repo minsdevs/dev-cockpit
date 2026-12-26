@@ -3,6 +3,7 @@
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
+use crate::ai_limits::AiLimits;
 use crate::models::{AppConfig, LogLine, LogSessionInfo, Snapshot};
 use crate::recent_files::{RecentFile, RecentFiles};
 use crate::state::AppState;
@@ -58,14 +59,14 @@ pub fn set_config(
 /// copy, so a copy that misses a change made elsewhere would undo it.
 fn publish_config(app: &AppHandle, config: &AppConfig) {
     let _ = app.emit("config", config);
-    crate::widget::sync(app, config.desktop_widget);
+    crate::widget::sync(app, config);
 }
 
-pub fn toggle_desktop_widget(app: &AppHandle) -> Result<(), String> {
+pub fn toggle_widget(app: &AppHandle, kind: crate::widget::Kind) -> Result<(), String> {
     let state = app.state::<AppState>();
     let config = {
         let mut guard = state.config.lock().expect("config lock");
-        guard.desktop_widget = !guard.desktop_widget;
+        kind.toggle(&mut guard);
         guard.clone()
     };
     publish_config(app, &config);
@@ -251,6 +252,13 @@ pub fn open_panel(app: AppHandle) {
 #[tauri::command]
 pub fn resize_widget(window: WebviewWindow, height: f64) -> Result<(), String> {
     crate::widget::resize(&window, height)
+}
+
+#[tauri::command]
+pub async fn get_ai_limits(fresh: bool) -> Result<Option<AiLimits>, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::ai_limits::read(fresh))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command(async)]

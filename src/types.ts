@@ -121,6 +121,24 @@ export interface Totals {
   projectsTotal: number;
 }
 
+/** What the user's `ai-limits --widget` command reports. Times in seconds. */
+export interface AiLimits {
+  services: {
+    name: string;
+    icon: string | null;
+    plan: string | null;
+    updatedAt: number | null;
+    failed: boolean;
+    limits: {
+      /** The models it covers, when a service counts them apart. */
+      group: string;
+      minutes: number | null;
+      usedPercent: number;
+      resetsAt: number | null;
+    }[];
+  }[];
+}
+
 /** A document changed in the last two weeks. */
 export interface RecentFile {
   path: string;
@@ -328,6 +346,7 @@ export interface AppConfig {
   projectOverrides: Record<string, ProjectOverride>;
   pinned: boolean;
   desktopWidget: boolean;
+  limitsWidget: boolean;
   updateChannel: string;
   checkUpdates: boolean;
 }

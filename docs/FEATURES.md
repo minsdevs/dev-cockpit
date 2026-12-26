@@ -83,6 +83,7 @@ At next launch:
 - Bounded logs with filter, pause, clear, copy, and follow.
 - Native/dev notifications with cooldown, startup and sleep/wake grace.
 - Optional desktop widget: every running service, open port and problem, and the documents changed last, one click to open.
+- Optional AI limits widget: used share and reset time per plan and period, from the user's own `ai-limits` command.
 - Menu-bar count/tooltip, pin, single instance, themes, launch-at-login.
 - Project handoff to a localhost-only Code Intelligence with confirmation; reports when it is not running.
 

@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import App from "./App";
 import { DesktopWidget } from "./components/DesktopWidget";
+import { LimitsWidget } from "./components/LimitsWidget";
 import "./styles.css";
 
 // The panel is a native-feeling widget: no browser context menu.
@@ -13,8 +14,20 @@ document.addEventListener("contextmenu", (e) => {
   }
 });
 
+/** Every window loads this page; its label says what it shows. */
+function Window() {
+  switch (getCurrentWindow().label) {
+    case "widget":
+      return <DesktopWidget />;
+    case "limits-widget":
+      return <LimitsWidget />;
+    default:
+      return <App />;
+  }
+}
+
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    {getCurrentWindow().label === "widget" ? <DesktopWidget /> : <App />}
+    <Window />
   </React.StrictMode>,
 );

@@ -2,6 +2,7 @@
 //! App wiring: tray, panel window behavior, plugins,
 //! background monitor.
 
+pub mod ai_limits;
 pub mod backup;
 pub mod commands;
 pub mod config;
@@ -116,7 +117,7 @@ fn tray_clicked(app: &AppHandle, points: &[(f64, f64)], state: MouseButtonState)
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let (app_config, startup_notice) = config::load();
-    let desktop_widget = app_config.desktop_widget;
+    let widget_config = app_config.clone();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -157,6 +158,7 @@ pub fn run() {
             commands::hide_panel,
             commands::open_panel,
             commands::resize_widget,
+            commands::get_ai_limits,
             commands::get_recent_files,
             commands::open_recent_file,
             commands::quit_app,
@@ -198,8 +200,8 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
-            build_tray(app.handle(), desktop_widget)?;
-            widget::sync(app.handle(), desktop_widget);
+            build_tray(app.handle(), &widget_config)?;
+            widget::sync(app.handle(), &widget_config);
 
             let state = app.state::<AppState>();
             state.logs.spawn_flusher(app.handle().clone());
@@ -224,8 +226,10 @@ pub fn run() {
                 let _ = window.hide();
                 api.prevent_close();
             }
-            tauri::WindowEvent::Moved(_) if window.label() == widget::LABEL => {
-                widget::moved(window.app_handle());
+            tauri::WindowEvent::Moved(_) => {
+                if let Some(kind) = widget::Kind::from_label(window.label()) {
+                    widget::moved(window.app_handle(), kind);
+                }
             }
             tauri::WindowEvent::Focused(false) => {
                 let pinned = {
@@ -253,21 +257,26 @@ pub fn run() {
         });
 }
 
-fn build_tray(app: &AppHandle, desktop_widget: bool) -> tauri::Result<()> {
+fn build_tray(app: &AppHandle, config: &models::AppConfig) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open Dev Cockpit", true, None::<&str>)?;
     let scan = MenuItem::with_id(app, "scan", "Rescan Now", true, None::<&str>)?;
     let pause =
         CheckMenuItem::with_id(app, "pause", "Pause Monitoring", true, false, None::<&str>)?;
-    let widget = CheckMenuItem::with_id(
-        app,
-        "widget",
-        "Desktop Widget",
-        true,
-        desktop_widget,
-        None::<&str>,
-    )?;
-    app.state::<widget::WidgetState>()
-        .set_menu_item(widget.clone());
+    let widget_item = |kind: widget::Kind| {
+        let item = CheckMenuItem::with_id(
+            app,
+            kind.label(),
+            kind.menu_text(),
+            true,
+            kind.enabled(config),
+            None::<&str>,
+        )?;
+        app.state::<widget::WidgetState>()
+            .set_menu_item(kind, item.clone());
+        tauri::Result::Ok(item)
+    };
+    let overview = widget_item(widget::Kind::Overview)?;
+    let limits = widget_item(widget::Kind::Limits)?;
     let autostart = {
         use tauri_plugin_autostart::ManagerExt;
         let enabled = app.autolaunch().is_enabled().unwrap_or(false);
@@ -285,7 +294,8 @@ fn build_tray(app: &AppHandle, desktop_widget: bool) -> tauri::Result<()> {
         .item(&open)
         .item(&scan)
         .separator()
-        .item(&widget)
+        .item(&overview)
+        .item(&limits)
         .item(&pause)
         .item(&autostart)
         .item(&PredefinedMenuItem::separator(app)?)
@@ -331,11 +341,6 @@ fn build_tray(app: &AppHandle, desktop_widget: bool) -> tauri::Result<()> {
                 }
                 let _ = app.emit("paused", now);
             }
-            "widget" => {
-                if let Err(e) = commands::toggle_desktop_widget(app) {
-                    let _ = app.emit("toast", e);
-                }
-            }
             "autostart" => {
                 use tauri_plugin_autostart::ManagerExt;
                 let l = app.autolaunch();
@@ -347,7 +352,13 @@ fn build_tray(app: &AppHandle, desktop_widget: bool) -> tauri::Result<()> {
                 control::shutdown_managed(&st);
                 app.exit(0);
             }
-            _ => {}
+            id => {
+                if let Some(kind) = widget::Kind::from_label(id) {
+                    if let Err(e) = commands::toggle_widget(app, kind) {
+                        let _ = app.emit("toast", e);
+                    }
+                }
+            }
         })
         .build(app)?;
     Ok(())

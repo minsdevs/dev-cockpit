@@ -49,7 +49,8 @@ Stack: Tauri v2, Rust 2021, React 19, strict TypeScript, and CSS. The root npm w
 | `panel_place.rs` | Where the panel opens: under the menu-bar icon, always fully on a screen. |
 | `recent_files.rs` | Documents changed lately, from Spotlight; opens only files it has listed. |
 | `tray_toggle.rs` | Whether a menu-bar click opens or closes the panel, fixed at the press. |
-| `widget.rs` | Desktop widget window: level above the desktop icons, all Spaces, content height, saved position (`widget.json`). |
+| `ai_limits.rs` | Runs the user's `~/.local/bin/ai-limits --widget` and checks its JSON. No AI service is asked directly and no credentials are read. |
+| `widget.rs` | Desktop widget windows: level above the desktop icons, all Spaces, content height, saved positions (`widget.json`, `limits-widget.json`). |
 | `notify.rs`, `state.rs`, `commands.rs`, `lib.rs` | Notifications, shared state, IPC wrappers, app/tray/plugin wiring. |
 
 ## Scheduling and snapshot flow

@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
-  AppConfig, DiagnosticBundle, ExportResult, ImportPreview, LaunchResult, LaunchTarget,
+  AiLimits, AppConfig, DiagnosticBundle, ExportResult, ImportPreview, LaunchResult, LaunchTarget,
   LogLine, LogsPayload, PreflightPlan, Preset, PresetProgress, RecentFile, RecoveryRecord, Snapshot,
   TimelineEvent, ToolLaunchResult, UpdateInfo,
 } from "./types";
@@ -40,6 +40,8 @@ export const ipc = {
   hidePanel: () => invoke<void>("hide_panel"),
   openPanel: () => invoke<void>("open_panel"),
   resizeWidget: (height: number) => invoke<void>("resize_widget", { height }),
+  /** Null when the ai-limits command is not installed. */
+  getAiLimits: (fresh: boolean) => invoke<AiLimits | null>("get_ai_limits", { fresh }),
   getRecentFiles: () => invoke<RecentFile[]>("get_recent_files"),
   openRecentFile: (path: string) => invoke<void>("open_recent_file", { path }),
   quitApp: () => invoke<void>("quit_app"),

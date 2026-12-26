@@ -67,6 +67,7 @@ After launch, use the menu-bar gauge icon.
 | Panel → Pause, or Tray → Pause Monitoring | Stop periodic scans |
 | Panel → Refresh, or Tray → Rescan Now | Force scan and project rediscovery |
 | Tray → Desktop Widget | Show or hide the desktop widget |
+| Tray → AI Limits Widget | Show or hide the AI limits widget |
 
 The panel groups projects into **Running**, **Running outside a project**, unlinked containers, **Not running**, **Other open ports**, and **No remote repository**. Two processes on one port are reported at the top.
 
@@ -81,6 +82,20 @@ Turn on **Settings → Desktop widget**. The widget stays on the desktop under e
 - **Recent files** are the 12 documents (PDF, Word, HWP, PowerPoint, Excel, iWork) changed last in your home folder, at most three from one folder. Click one to open it. Spotlight supplies the names; contents are not read.
 - Drag the **Dev Cockpit** title to move it. The position is remembered.
 - Click it, or **Open panel**, to open the panel. **Open** opens the project's web address.
+
+### AI limits widget
+
+Turn on **Settings → AI limits widget**. It shows how much of each AI plan is used, per period, and when that starts over. The bar turns yellow at 70% and red at 90%. Numbers that are not current are dimmed and say how old they are. Point at a cell for the exact reset time, and drag the **AI limits** title to move the widget.
+
+Dev Cockpit does not ask any AI service itself. It runs `~/.local/bin/ai-limits --widget`, a command you provide, every two minutes (not while monitoring is paused). **Refresh** adds `--refresh`. The command prints:
+
+```json
+{"services": [{"name": "Codex", "plan": "team", "icon": "data:image/png;base64,…",
+  "updatedAt": 1798295454, "failed": false,
+  "limits": [{"group": "", "minutes": 300, "usedPercent": 48, "resetsAt": 1798313454}]}]}
+```
+
+Only `name`, `limits` and `usedPercent` are required. Times are seconds since 1970, `minutes` is the length of the period, and `group` names the models when a service counts them apart. Set `failed` when the numbers are older ones because the last read did not work.
 
 ## 3. Services and attribution safety
 

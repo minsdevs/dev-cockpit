@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { ipc, onConfig, onManagedExited, onPaused, onSnapshot, onToast } from "./ipc";
-import type { AppConfig, RecentFile, Snapshot } from "./types";
+import type { AiLimits, AppConfig, RecentFile, Snapshot } from "./types";
 import { emptySnapshot } from "./types";
 
 export function useSnapshot(): { snapshot: Snapshot; ready: boolean } {
@@ -126,6 +126,58 @@ export function useRecentFiles(paused: boolean): RecentFile[] {
     return () => window.clearInterval(t);
   }, [paused]);
   return files;
+}
+
+export type AiLimitsState = AiLimits | "loading" | "missing" | "failed";
+
+/** AI plan limits, asked again every two minutes. Keeps the last numbers on an error. */
+export function useAiLimits(paused: boolean): {
+  state: AiLimitsState;
+  busy: boolean;
+  refresh: () => void;
+} {
+  const [state, setState] = useState<AiLimitsState>("loading");
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(
+    (fresh: boolean) =>
+      ipc
+        .getAiLimits(fresh)
+        .then((limits) => setState(limits ?? "missing"))
+        .catch(() => setState((cur) => (typeof cur === "string" ? "failed" : cur))),
+    [],
+  );
+  const refresh = useCallback(() => {
+    setBusy(true);
+    load(true).finally(() => setBusy(false));
+  }, [load]);
+
+  useEffect(() => {
+    if (paused) return;
+    load(false);
+    const t = window.setInterval(() => load(false), 120_000);
+    return () => window.clearInterval(t);
+  }, [paused, load]);
+
+  return { state, busy, refresh };
+}
+
+/**
+ * Keep a desktop widget's window exactly as tall as its content, so it never
+ * covers desktop icons with empty space.
+ */
+export function useFitWindow(root: RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const report = () => {
+      ipc.resizeWidget(Math.ceil(el.getBoundingClientRect().height)).catch(() => {});
+    };
+    const observer = new ResizeObserver(report);
+    observer.observe(el);
+    report();
+    return () => observer.disconnect();
+  }, [root]);
 }
 
 /** Re-render periodically so relative times (uptime, "3m ago") stay fresh. */
