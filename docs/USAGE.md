@@ -59,21 +59,33 @@ After launch, use the menu-bar gauge icon.
 
 | Key/action | Result |
 | --- | --- |
-| Menu-bar gauge icon | Toggle the panel |
+| Click the menu-bar gauge icon | Show or hide the panel |
+| Right-click the menu-bar gauge icon | Open the tray menu |
 | `/` or `⌘F` | Focus search |
 | `Esc` | Close the current sheet, clear search, then hide the panel |
 | Pin | Keep the panel visible on focus loss |
-| Tray → Pause Monitoring | Stop periodic scans |
-| Tray → Rescan Now | Force scan and project rediscovery |
+| Panel → Pause, or Tray → Pause Monitoring | Stop periodic scans |
+| Panel → Refresh, or Tray → Rescan Now | Force scan and project rediscovery |
+| Tray → Desktop Widget | Show or hide the desktop widget |
 
-The panel groups active projects, idle projects, unattributed development processes, unlinked containers, and optional non-development listeners. Port conflicts appear separately.
+The panel groups projects into **Running**, **Running outside a project**, unlinked containers, **Not running**, **Other open ports**, and **No remote repository**. Two processes on one port are reported at the top.
+
+A green dot means the process or container is running. It turns yellow or red, with the reason in words, only when a check found a problem. Open a row to see whether its health was checked at all.
+
+### Desktop widget
+
+Turn on **Settings → Desktop widget**. The widget stays on the desktop under every app and on every Space, and does not take focus.
+
+- Drag its title to move it. The position is remembered.
+- Click it to open the panel. **Open** opens the project's web address.
+- It lists up to five running projects, problems first, and up to four projects that still have work to commit or push.
 
 ## 3. Services and attribution safety
 
-Service rows show framework/runtime, PID, port, CPU, memory, uptime, health, and attribution details.
+Service rows show the name, port, CPU, memory, uptime, and **Open** / **Stop** / **Start** buttons. Open a row for logs, restart, the command, PID, health, and attribution.
 
 - **Start:** uses a discovered start command or an explicit project override in the service cwd.
-- **Stop:** sends SIGTERM; `⌥`-click requests SIGKILL. Managed process groups are stopped together.
+- **Stop:** sends SIGTERM. **Force kill** in the opened row sends SIGKILL. Managed process groups are stopped together.
 - **Restart:** stop then start when the command is known.
 - **Low-confidence ownership:** the UI asks for confirmation showing PID, full command, cwd, and parent information. System or unrelated processes are not silently treated as safe.
 - **Health:** TCP is the safe default. HTTP checks are used only for recognized HTTP services or explicit per-service configuration. Custom method/path/status/interval settings are available through project config; remote health URLs are rejected.

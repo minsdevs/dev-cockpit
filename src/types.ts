@@ -320,6 +320,7 @@ export interface AppConfig {
   hiddenProjects: string[];
   projectOverrides: Record<string, ProjectOverride>;
   pinned: boolean;
+  desktopWidget: boolean;
   updateChannel: string;
   checkUpdates: boolean;
 }

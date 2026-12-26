@@ -1,14 +1,15 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import type { Service } from "../types";
-import { fmtBytes, fmtCpu, fmtUptime, frameworkColor, monogram, tildify } from "../utils";
 import {
-  IconGlobe,
-  IconLogs,
-  IconPlay,
-  IconRestart,
-  IconStop,
-  IconTerminal,
-} from "../icons";
+  fmtBytes,
+  fmtCpu,
+  fmtUptime,
+  frameworkColor,
+  monogram,
+  serviceState,
+  tildify,
+} from "../utils";
+import { IconChevron } from "../icons";
 
 export interface ServiceCallbacks {
   onStop: (pid: number, force?: boolean, confirmed?: boolean) => void;
@@ -24,131 +25,125 @@ interface Props {
   svc: Service;
   now: number;
   cb: ServiceCallbacks;
-  compact?: boolean;
 }
 
-function healthDot(svc: Service): { cls: string; pulse: boolean } {
-  if (svc.health.detail === "starting") return { cls: "warn", pulse: true };
-  const level = svc.health.level ?? "unknown";
-  return { cls: level, pulse: false };
-}
-
-export function ServiceRow({ svc, now, cb, compact }: Props) {
+export function ServiceRow({ svc, now, cb }: Props) {
   const [open, setOpen] = useState(false);
+  const badge = (
+    <span
+      className="monogram"
+      style={{ "--fw": frameworkColor(svc.frameworkKey) } as CSSProperties}
+    >
+      {monogram(svc.frameworkKey, svc.name)}
+    </span>
+  );
 
   if (svc.kind === "startable") {
     return (
       <div className="svc-row">
+        {badge}
+        <span className="svc-text">
+          <span className="svc-name">{svc.name}</span>
+          <span className="svc-meta mono">{svc.startCommand}</span>
+        </span>
+        <button className="text-btn" onClick={() => cb.onEditCommand(svc)}>
+          Edit
+        </button>
         <button
-          className="icon-btn"
-          title={`Start: ${svc.startCommand ?? ""}`}
+          className="btn"
+          title={`Run: ${svc.startCommand ?? ""}`}
           onClick={() => svc.projectPath && cb.onStart(svc.projectPath, svc.name)}
         >
-          <IconPlay size={11} />
+          Start
         </button>
-        <span className="monogram" style={{ background: frameworkColor(svc.frameworkKey) }}>
-          {monogram(svc.frameworkKey, svc.name)}
-        </span>
-        <span className="svc-name">{svc.name}</span>
-        {svc.framework && <span className="svc-fw">{svc.framework}</span>}
-        <span
-          className="startcmd"
-          title="Edit start command"
-          style={{ cursor: "pointer" }}
-          onClick={() => cb.onEditCommand(svc)}
-        >
-          {svc.startCommand}
-        </span>
       </div>
     );
   }
 
-  const dot = healthDot(svc);
+  const state = serviceState(svc);
   const port = svc.ports[0] ?? null;
-  const httpUrl = port !== null ? `http://localhost:${port}` : null;
-  const canRestart = Boolean(svc.startCommand);
+  const httpUrl = svc.isHttp && port !== null ? `http://localhost:${port}` : null;
+  // Next to a problem, usage numbers are noise; they stay in the details.
+  const meta = [
+    svc.cpu !== null && !state.problem ? `CPU ${fmtCpu(svc.cpu)}` : null,
+    svc.memBytes !== null && !state.problem ? fmtBytes(svc.memBytes) : null,
+    svc.startedAtMs ? `up ${fmtUptime(svc.startedAtMs, now)}` : null,
+    svc.framework !== svc.name ? svc.framework : null,
+  ].filter(Boolean);
 
   return (
     <>
       <div className="svc-row clickable" onClick={() => setOpen(!open)}>
-        <span className={`dot ${dot.cls}${dot.pulse ? " pulse" : ""}`} />
-        <span className="monogram" style={{ background: frameworkColor(svc.frameworkKey) }}>
-          {monogram(svc.frameworkKey, svc.name)}
-        </span>
-        <span className="svc-name">{svc.name}</span>
-        {!compact && svc.framework && svc.framework !== svc.name && (
-          <span className="svc-fw">{svc.framework}</span>
-        )}
-        {port !== null && (
-          <span
-            className="port"
-            title={svc.isHttp && httpUrl ? `Open ${httpUrl}` : svc.ports.join(", ")}
-            style={svc.isHttp ? { cursor: "pointer" } : undefined}
-            onClick={(e) => {
-              if (svc.isHttp && httpUrl) {
-                e.stopPropagation();
-                cb.onOpenUrl(httpUrl);
-              }
-            }}
-          >
-            :{port}
-            {svc.ports.length > 1 ? ` +${svc.ports.length - 1}` : ""}
+        <span className={`dot ${state.level}${state.starting ? " pulse" : ""}`} />
+        {badge}
+        <span className="svc-text">
+          <span className="svc-title">
+            <span className="svc-name">{svc.name}</span>
+            {port !== null && (
+              <span className="port" title={svc.ports.join(", ")}>
+                :{port}
+                {svc.ports.length > 1 ? ` +${svc.ports.length - 1}` : ""}
+              </span>
+            )}
           </span>
-        )}
-        {svc.health.level === "down" && <span className="health-chip down">DOWN</span>}
-        {svc.health.level === "warn" && svc.health.httpStatus != null && (
-          <span className="health-chip warn">HTTP {svc.health.httpStatus}</span>
-        )}
-        {svc.health.detail === "starting" && (
-          <span className="health-chip warn">starting</span>
-        )}
-        <span className="metrics">
-          {svc.cpu !== null && <span>{fmtCpu(svc.cpu)}</span>}
-          {svc.memBytes !== null && <span>{fmtBytes(svc.memBytes)}</span>}
-          <span>{fmtUptime(svc.startedAtMs, now)}</span>
+          <span className="svc-meta">
+            {state.problem && <b className={state.level}>{state.problem}</b>}
+            {meta.join(" · ")}
+          </span>
         </span>
         <span className="row-actions" onClick={(e) => e.stopPropagation()}>
-          {svc.managed && svc.managedId && (
-            <button
-              className="icon-btn"
-              title="View logs"
-              onClick={() => cb.onOpenLogs("managed", svc.managedId!, svc.name)}
-            >
-              <IconLogs />
-            </button>
-          )}
-          {svc.isHttp && httpUrl && (
-            <button className="icon-btn" title={`Open ${httpUrl}`} onClick={() => cb.onOpenUrl(httpUrl)}>
-              <IconGlobe />
-            </button>
-          )}
-          {svc.cwd && (
-            <button
-              className="icon-btn"
-              title="Open in terminal"
-              onClick={() => cb.onOpenPath(svc.cwd!, "terminal")}
-            >
-              <IconTerminal />
-            </button>
-          )}
-          {canRestart && (
-            <button className="icon-btn" title="Restart" onClick={() => cb.onRestart(svc)}>
-              <IconRestart />
+          {httpUrl && (
+            <button className="btn" title={httpUrl} onClick={() => cb.onOpenUrl(httpUrl)}>
+              Open
             </button>
           )}
           {svc.pid !== null && (
-            <button
-              className="icon-btn danger"
-              title="Stop (SIGTERM, escalates to SIGKILL)"
-              onClick={() => cb.onStop(svc.pid!)}
-            >
-              <IconStop size={11} />
+            <button className="btn danger" onClick={() => cb.onStop(svc.pid!)}>
+              Stop
             </button>
           )}
+        </span>
+        <span className="row-chevron" title={open ? "Hide details" : "Show details"}>
+          <IconChevron size={10} open={open} />
         </span>
       </div>
       {open && (
         <div className="svc-detail">
+          <div className="detail-actions">
+            {svc.managed && svc.managedId && (
+              <button
+                className="btn"
+                onClick={() => cb.onOpenLogs("managed", svc.managedId!, svc.name)}
+              >
+                Logs
+              </button>
+            )}
+            {svc.startCommand && (
+              <button className="btn" onClick={() => cb.onRestart(svc)}>
+                Restart
+              </button>
+            )}
+            {svc.cwd && (
+              <button className="btn" onClick={() => cb.onOpenPath(svc.cwd!, "terminal")}>
+                Terminal
+              </button>
+            )}
+            {svc.cwd && (
+              <button className="btn" onClick={() => cb.onOpenPath(svc.cwd!, "editor")}>
+                Editor
+              </button>
+            )}
+            {svc.startCommand && (
+              <button className="btn" onClick={() => cb.onEditCommand(svc)}>
+                Edit command
+              </button>
+            )}
+            {svc.pid !== null && (
+              <button className="btn danger" onClick={() => cb.onStop(svc.pid!, true)}>
+                Force kill
+              </button>
+            )}
+          </div>
           {svc.cmdFull && (
             <div className="kv">
               <span className="k">cmd</span>
@@ -175,13 +170,31 @@ export function ServiceRow({ svc, now, cb, compact }: Props) {
               <span className="v">{svc.ports.join(", ")}</span>
             </div>
           )}
-          {(svc.health.detail || svc.health.httpStatus != null || svc.health.checkMethod) && (
+          {(svc.cpu !== null || svc.memBytes !== null) && (
+            <div className="kv">
+              <span className="k">usage</span>
+              <span className="v">
+                {[
+                  svc.cpu !== null ? `CPU ${fmtCpu(svc.cpu)}` : null,
+                  svc.memBytes !== null ? fmtBytes(svc.memBytes) : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            </div>
+          )}
+          {svc.health.level === null || svc.health.level === "unknown" ? (
+            <div className="kv">
+              <span className="k">health</span>
+              <span className="v">Not checked. The process is running.</span>
+            </div>
+          ) : (
             <div className="kv">
               <span className="k">health</span>
               <span className="v">
                 {svc.health.checkMethod && <span className="health-method">[{svc.health.checkMethod}]</span>}
                 {" "}
-                {svc.health.detail ?? (svc.health.tcp === true ? "tcp ok" : "")}
+                {svc.health.detail ?? (svc.health.tcp === true ? "tcp ok" : svc.health.level)}
                 {svc.health.httpStatus != null ? ` · HTTP ${svc.health.httpStatus}` : ""}
                 {(svc.health.consecutiveFailures ?? 0) > 2 && (
                   <span className="health-backoff"> (backoff: {svc.health.consecutiveFailures} failures)</span>
@@ -206,27 +219,6 @@ export function ServiceRow({ svc, now, cb, compact }: Props) {
               </span>
             </div>
           )}
-          <div className="detail-actions">
-            {svc.startCommand && (
-              <button className="text-btn" onClick={() => cb.onEditCommand(svc)}>
-                Edit command
-              </button>
-            )}
-            {svc.cwd && (
-              <button className="text-btn" onClick={() => cb.onOpenPath(svc.cwd!, "editor")}>
-                Open in editor
-              </button>
-            )}
-            {svc.pid !== null && (
-              <button
-                className="text-btn"
-                style={{ color: "var(--down)" }}
-                onClick={() => cb.onStop(svc.pid!, true)}
-              >
-                Force kill
-              </button>
-            )}
-          </div>
         </div>
       )}
     </>

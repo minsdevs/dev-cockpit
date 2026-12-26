@@ -77,11 +77,12 @@ At next launch:
 
 ## 9. Existing core features
 
-- Project cards, idle projects, global search, Git branch/dirty/ahead/behind/last commit.
+- Project list, projects that are not running, global search, Git branch/dirty/ahead/behind/last commit.
 - Docker grouping by Compose labels, resource stats, live logs, and daemon degradation.
 - Address-aware port conflict detection.
 - Bounded logs with filter, pause, clear, copy, and follow.
 - Native/dev notifications with cooldown, startup and sleep/wake grace.
+- Optional desktop widget: running projects, problems, and work left to commit or push.
 - Menu-bar count/tooltip, pin, single instance, themes, launch-at-login.
 - Project handoff to a localhost-only Code Intelligence with confirmation; reports when it is not running.
 

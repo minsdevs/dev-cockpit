@@ -59,21 +59,33 @@ src-tauri/target/release/bundle/macos/Dev Cockpit.app
 
 | 키/동작 | 결과 |
 | --- | --- |
-| 메뉴바 게이지 아이콘 | 패널 토글 |
+| 메뉴바 게이지 아이콘 클릭 | 패널 표시/숨기기 |
+| 메뉴바 게이지 아이콘 오른쪽 클릭 | Tray 메뉴 열기 |
 | `/` 또는 `⌘F` | 검색 포커스 |
 | `Esc` | 현재 sheet 닫기 → 검색 지우기 → 패널 숨기기 |
 | Pin | 포커스를 잃어도 패널 유지 |
-| Tray → Pause Monitoring | 주기 스캔 중지 |
-| Tray → Rescan Now | 즉시 스캔과 프로젝트 재발견 |
+| 패널 → Pause 또는 Tray → Pause Monitoring | 주기 스캔 중지 |
+| 패널 → Refresh 또는 Tray → Rescan Now | 즉시 스캔과 프로젝트 재발견 |
+| Tray → Desktop Widget | 바탕화면 위젯 표시/숨기기 |
 
-패널은 활성/유휴 프로젝트, 귀속되지 않은 개발 프로세스, 연결되지 않은 컨테이너, 선택적으로 일반 listener를 묶어 표시합니다. 포트 충돌은 별도로 표시합니다.
+패널은 **Running**, **Running outside a project**, 연결되지 않은 컨테이너, **Not running**, **Other open ports**, **No remote repository**로 묶어 표시합니다. 한 포트를 두 프로세스가 쓰면 맨 위에 알립니다.
+
+초록 점은 프로세스나 컨테이너가 실행 중이라는 뜻입니다. 검사에서 문제가 나왔을 때만 노란색이나 빨간색으로 바뀌고 이유를 글자로 보여 줍니다. health를 실제로 검사했는지는 행을 펼치면 나옵니다.
+
+### 바탕화면 위젯
+
+**Settings → Desktop widget**을 켭니다. 위젯은 모든 앱 뒤, 모든 Space의 바탕화면에 고정되며 포커스를 가져가지 않습니다.
+
+- 제목을 끌어 옮깁니다. 위치는 저장됩니다.
+- 클릭하면 패널이 열립니다. **Open**은 프로젝트의 웹 주소를 엽니다.
+- 실행 중인 프로젝트를 문제 있는 것부터 5개까지, 커밋·푸시할 작업이 남은 프로젝트를 4개까지 보여 줍니다.
 
 ## 3. 서비스와 귀속 안전성
 
-서비스 행에는 framework/runtime, PID, 포트, CPU, 메모리, uptime, health와 귀속 근거가 표시됩니다.
+서비스 행에는 이름, 포트, CPU, 메모리, uptime과 **Open** / **Stop** / **Start** 버튼이 표시됩니다. 행을 펼치면 로그, 재시작, 명령, PID, health와 귀속 근거가 나옵니다.
 
 - **Start:** 서비스 cwd에서 발견된 시작 명령 또는 명시적 프로젝트 override를 실행합니다.
-- **Stop:** SIGTERM, `⌥`-클릭은 SIGKILL을 요청합니다. managed process group은 함께 중지합니다.
+- **Stop:** SIGTERM을 보냅니다. 펼친 행의 **Force kill**은 SIGKILL을 보냅니다. managed process group은 함께 중지합니다.
 - **Restart:** 시작 명령을 아는 경우 중지 후 다시 시작합니다.
 - **저신뢰 귀속:** PID, 전체 명령, cwd, 부모 정보를 보여 주고 승인을 요청합니다. 시스템·무관 프로세스를 자동으로 안전한 대상으로 간주하지 않습니다.
 - **Health:** 안전한 기본값은 TCP입니다. 확인된 HTTP 서비스나 서비스별 명시 설정에만 HTTP를 사용합니다. method/path/status/interval을 설정할 수 있고 원격 health URL은 거부합니다.

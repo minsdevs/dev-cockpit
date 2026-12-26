@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ipc, onManagedExited, onPaused, onSnapshot, onToast } from "./ipc";
+import { ipc, onConfig, onManagedExited, onPaused, onSnapshot, onToast } from "./ipc";
 import type { AppConfig, Snapshot } from "./types";
 import { emptySnapshot } from "./types";
 
@@ -23,8 +23,18 @@ export function useSnapshot(): { snapshot: Snapshot; ready: boolean } {
       setSnapshot(s);
       setReady(true);
     });
+    // A covered desktop window is throttled; catch up when it shows again.
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      ipc
+        .getSnapshot()
+        .then((s) => alive && s.seq > 0 && setSnapshot(s))
+        .catch(() => {});
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       alive = false;
+      document.removeEventListener("visibilitychange", onVisible);
       un.then((f) => f()).catch(() => {});
     };
   }, []);
@@ -40,6 +50,12 @@ export function useConfig(): {
 
   useEffect(() => {
     ipc.getConfig().then(setConfig).catch(() => {});
+    // The tray menu, the widget and other commands change settings too. A
+    // stale copy here would write the old values back on the next save.
+    const un = onConfig(setConfig);
+    return () => {
+      un.then((f) => f()).catch(() => {});
+    };
   }, []);
 
   const save = useCallback(async (next: AppConfig) => {
@@ -117,4 +133,20 @@ export function useManagedExitToast(push: (t: string) => void): void {
       un.then((f) => f()).catch(() => {});
     };
   }, [push]);
+}
+
+export function useTheme(config: AppConfig | null) {
+  useEffect(() => {
+    const apply = () => {
+      const pref = config?.theme ?? "system";
+      const dark =
+        pref === "dark" ||
+        (pref === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+    };
+    apply();
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    mq.addEventListener("change", apply);
+    return () => mq.removeEventListener("change", apply);
+  }, [config?.theme]);
 }

@@ -22,6 +22,7 @@ pub mod tools;
 pub mod update_recovery;
 pub mod updater;
 pub mod util;
+pub mod widget;
 
 use tauri::menu::{CheckMenuItem, MenuBuilder, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -72,6 +73,14 @@ fn show_panel(app: &AppHandle, anchor: Option<tauri::Rect>) {
     st.request_scan();
 }
 
+/// Show the panel under the menu-bar icon, wherever the request came from.
+pub(crate) fn show_panel_at_tray(app: &AppHandle) {
+    let anchor = app
+        .tray_by_id("main-tray")
+        .and_then(|tray| tray.rect().ok().flatten());
+    show_panel(app, anchor);
+}
+
 fn toggle_panel(app: &AppHandle, anchor: Option<tauri::Rect>) {
     let Some(win) = panel(app) else { return };
     if win.is_visible().unwrap_or(false) {
@@ -84,6 +93,7 @@ fn toggle_panel(app: &AppHandle, anchor: Option<tauri::Rect>) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let (app_config, startup_notice) = config::load();
+    let desktop_widget = app_config.desktop_widget;
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -95,6 +105,7 @@ pub fn run() {
             None,
         ))
         .manage(AppState::new(app_config, startup_notice))
+        .manage(widget::WidgetState::default())
         .manage(update_recovery::RecoveryStatus(std::sync::Mutex::new(
             "recovering".into(),
         )))
@@ -119,6 +130,8 @@ pub fn run() {
             commands::set_paused,
             commands::is_paused,
             commands::hide_panel,
+            commands::open_panel,
+            commands::resize_widget,
             commands::quit_app,
             commands::run_preset,
             commands::stop_preset,
@@ -140,7 +153,7 @@ pub fn run() {
             commands::get_install_recovery,
             commands::open_code_intelligence,
         ])
-        .setup(|app| {
+        .setup(move |app| {
             let recovery_app = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let result = tauri::async_runtime::spawn_blocking(update_recovery::recover_current)
@@ -158,7 +171,8 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
-            build_tray(app.handle())?;
+            build_tray(app.handle(), desktop_widget)?;
+            widget::sync(app.handle(), desktop_widget);
 
             let state = app.state::<AppState>();
             state.logs.spawn_flusher(app.handle().clone());
@@ -183,6 +197,9 @@ pub fn run() {
                 let _ = window.hide();
                 api.prevent_close();
             }
+            tauri::WindowEvent::Moved(_) if window.label() == widget::LABEL => {
+                widget::moved(window.app_handle());
+            }
             tauri::WindowEvent::Focused(false) => {
                 let pinned = {
                     let st = window.app_handle().state::<AppState>();
@@ -205,11 +222,21 @@ pub fn run() {
         });
 }
 
-fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+fn build_tray(app: &AppHandle, desktop_widget: bool) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open Dev Cockpit", true, None::<&str>)?;
     let scan = MenuItem::with_id(app, "scan", "Rescan Now", true, None::<&str>)?;
     let pause =
         CheckMenuItem::with_id(app, "pause", "Pause Monitoring", true, false, None::<&str>)?;
+    let widget = CheckMenuItem::with_id(
+        app,
+        "widget",
+        "Desktop Widget",
+        true,
+        desktop_widget,
+        None::<&str>,
+    )?;
+    app.state::<widget::WidgetState>()
+        .set_menu_item(widget.clone());
     let autostart = {
         use tauri_plugin_autostart::ManagerExt;
         let enabled = app.autolaunch().is_enabled().unwrap_or(false);
@@ -227,6 +254,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .item(&open)
         .item(&scan)
         .separator()
+        .item(&widget)
         .item(&pause)
         .item(&autostart)
         .item(&PredefinedMenuItem::separator(app)?)
@@ -267,6 +295,11 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                     st.request_scan();
                 }
                 let _ = app.emit("paused", now);
+            }
+            "widget" => {
+                if let Err(e) = commands::toggle_desktop_widget(app) {
+                    let _ = app.emit("toast", e);
+                }
             }
             "autostart" => {
                 use tauri_plugin_autostart::ManagerExt;

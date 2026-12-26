@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { getVersion } from "@tauri-apps/api/app";
 import { ipc } from "../ipc";
 import type { AppConfig, RecoveryRecord } from "../types";
 import { BackupPanel } from "./BackupPanel";
@@ -15,11 +16,13 @@ interface Props {
 
 export function SettingsView({ config, save, onClose, push }: Props) {
   const [autostart, setAutostart] = useState(false);
+  const [version, setVersion] = useState("");
   const [newRoot, setNewRoot] = useState("");
   const [recovery, setRecovery] = useState<RecoveryRecord[]>([]);
 
   useEffect(() => {
     ipc.getAutostart().then(setAutostart).catch(() => {});
+    getVersion().then(setVersion).catch(() => {});
     ipc.getRecoveryRecords().then(setRecovery).catch(() => {});
   }, []);
 
@@ -87,6 +90,16 @@ export function SettingsView({ config, save, onClose, push }: Props) {
             />
           </div>
           <div className="set-row">
+            <label>
+              Desktop widget <span className="hint">(drag its title to move it)</span>
+            </label>
+            <input
+              type="checkbox"
+              checked={config.desktopWidget}
+              onChange={(e) => update({ desktopWidget: e.target.checked })}
+            />
+          </div>
+          <div className="set-row">
             <label>Editor app</label>
             <input
               type="text"
@@ -151,7 +164,7 @@ export function SettingsView({ config, save, onClose, push }: Props) {
             />
           </div>
           <div className="set-row">
-            <label>Show non-dev listeners</label>
+            <label>Show other open ports</label>
             <input
               type="checkbox"
               checked={config.showOtherListeners}
@@ -159,7 +172,7 @@ export function SettingsView({ config, save, onClose, push }: Props) {
             />
           </div>
           <div className="set-row">
-            <label>Show idle projects</label>
+            <label>Show projects that are not running</label>
             <input
               type="checkbox"
               checked={config.showIdleProjects}
@@ -319,7 +332,7 @@ export function SettingsView({ config, save, onClose, push }: Props) {
           <h3>App</h3>
           <div className="set-row">
             <label>
-              Dev Cockpit 1.0.0 <span className="hint">· Open from the menu-bar icon</span>
+              Dev Cockpit {version} <span className="hint">· Open from the menu-bar icon</span>
             </label>
             <button
               className="text-btn"

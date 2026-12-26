@@ -1,7 +1,7 @@
 //! Tauri command handlers — thin, validated wrappers over state & control.
 
 use serde::Serialize;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
 use crate::models::{AppConfig, LogLine, LogSessionInfo, Snapshot};
 use crate::state::AppState;
@@ -31,7 +31,11 @@ pub fn get_config(state: State<'_, AppState>) -> AppConfig {
 }
 
 #[tauri::command]
-pub fn set_config(state: State<'_, AppState>, mut config: AppConfig) -> Result<AppConfig, String> {
+pub fn set_config(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    mut config: AppConfig,
+) -> Result<AppConfig, String> {
     config.sanitize();
     let roots_changed = {
         let mut guard = state.config.lock().expect("config lock");
@@ -45,7 +49,26 @@ pub fn set_config(state: State<'_, AppState>, mut config: AppConfig) -> Result<A
     } else {
         state.request_scan();
     }
+    publish_config(&app, &config);
     Ok(config)
+}
+
+/// Make a stored config take effect everywhere. The panel saves its whole
+/// copy, so a copy that misses a change made elsewhere would undo it.
+fn publish_config(app: &AppHandle, config: &AppConfig) {
+    let _ = app.emit("config", config);
+    crate::widget::sync(app, config.desktop_widget);
+}
+
+pub fn toggle_desktop_widget(app: &AppHandle) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let config = {
+        let mut guard = state.config.lock().expect("config lock");
+        guard.desktop_widget = !guard.desktop_widget;
+        guard.clone()
+    };
+    publish_config(app, &config);
+    config::save(&config)
 }
 
 #[tauri::command]
@@ -220,6 +243,16 @@ pub fn hide_panel(app: AppHandle) {
 }
 
 #[tauri::command]
+pub fn open_panel(app: AppHandle) {
+    crate::show_panel_at_tray(&app);
+}
+
+#[tauri::command]
+pub fn resize_widget(window: WebviewWindow, height: f64) -> Result<(), String> {
+    crate::widget::resize(&window, height)
+}
+
+#[tauri::command]
 pub fn quit_app(app: AppHandle) {
     let state = app.state::<AppState>();
     control::shutdown_managed(&state);
@@ -254,6 +287,7 @@ pub fn get_preset_progress(
 
 #[tauri::command]
 pub fn save_preset(
+    app: AppHandle,
     state: State<'_, AppState>,
     project_path: String,
     preset: crate::preset::Preset,
@@ -275,11 +309,13 @@ pub fn save_preset(
     }
     config.sanitize();
     *state.config.lock().expect("config lock") = config.clone();
+    publish_config(&app, &config);
     crate::config::save(&config)
 }
 
 #[tauri::command]
 pub fn delete_preset(
+    app: AppHandle,
     state: State<'_, AppState>,
     project_path: String,
     preset_id: String,
@@ -292,6 +328,7 @@ pub fn delete_preset(
         .presets
         .retain(|p| p.id != preset_id);
     *state.config.lock().expect("config lock") = config.clone();
+    publish_config(&app, &config);
     crate::config::save(&config)
 }
 
@@ -327,6 +364,7 @@ pub fn list_launch_targets(
 
 #[tauri::command]
 pub fn save_launch_target(
+    app: AppHandle,
     state: State<'_, AppState>,
     project_path: String,
     target_id: Option<String>,
@@ -360,6 +398,7 @@ pub fn save_launch_target(
     }
     config::save(&config_value)?;
     *state.config.lock().expect("config lock") = config_value.clone();
+    publish_config(&app, &config_value);
     Ok(config_value)
 }
 
@@ -424,6 +463,7 @@ pub fn preview_settings_import(
 
 #[tauri::command]
 pub fn apply_settings_import(
+    app: AppHandle,
     state: State<'_, AppState>,
     json: String,
     selected: Vec<String>,
@@ -436,6 +476,7 @@ pub fn apply_settings_import(
     )?;
     *state.config.lock().expect("config lock") = next.clone();
     state.request_discovery();
+    publish_config(&app, &next);
     Ok(next)
 }
 

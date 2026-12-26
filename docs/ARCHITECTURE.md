@@ -46,6 +46,7 @@ Stack: Tauri v2, Rust 2021, React 19, strict TypeScript, and CSS. The root npm w
 | `updater.rs` | Manifest v1 canonical payload, Ed25519 verification, trusted keys and channel/version checks. |
 | `update_recovery.rs` | Startup recovery of the Node installer journal, OS lock, bundle hash and conservative rollback. |
 | `tools.rs` | Confirmed handoff to a running, loopback-only Code Intelligence. |
+| `widget.rs` | Desktop widget window: level above the desktop icons, all Spaces, content height, saved position (`widget.json`). |
 | `notify.rs`, `state.rs`, `commands.rs`, `lib.rs` | Notifications, shared state, IPC wrappers, app/tray/plugin wiring. |
 
 ## Scheduling and snapshot flow

@@ -246,6 +246,7 @@ fn validate_shape(value: &serde_json::Value) -> Result<(), String> {
             "hiddenProjects",
             "projectOverrides",
             "pinned",
+            "desktopWidget",
             "updateChannel",
             "checkUpdates",
         ],
@@ -384,6 +385,7 @@ fn copy_global(source: &AppConfig, target: &mut AppConfig) {
     target.show_idle_projects = source.show_idle_projects;
     target.hidden_projects = source.hidden_projects.clone();
     target.pinned = source.pinned;
+    target.desktop_widget = source.desktop_widget;
     target.update_channel = source.update_channel.clone();
     target.check_updates = source.check_updates;
 }

@@ -77,11 +77,12 @@
 
 ## 9. 기존 핵심 기능
 
-- 프로젝트 카드, idle project, 전체 검색, Git branch/dirty/ahead/behind/last commit.
+- 프로젝트 목록, 실행 중이 아닌 프로젝트, 전체 검색, Git branch/dirty/ahead/behind/last commit.
 - Compose label 기반 Docker grouping, resource stat, live log와 daemon 장애 격리.
 - 주소 의미를 반영한 port conflict 감지.
 - 상한 있는 log filter, pause, clear, copy, follow.
 - cooldown, startup·sleep/wake grace가 있는 native/dev 알림.
+- 바탕화면 위젯(선택): 실행 중인 프로젝트, 문제, 커밋·푸시할 작업.
 - 메뉴바 count/tooltip, pin, single instance, theme, launch-at-login.
 - 승인 후 localhost-only Code Intelligence로 project 전달. 실행 중이 아니면 알려 줌.
 

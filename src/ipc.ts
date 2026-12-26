@@ -38,6 +38,8 @@ export const ipc = {
   setPaused: (paused: boolean) => invoke<void>("set_paused", { paused }),
   isPaused: () => invoke<boolean>("is_paused"),
   hidePanel: () => invoke<void>("hide_panel"),
+  openPanel: () => invoke<void>("open_panel"),
+  resizeWidget: (height: number) => invoke<void>("resize_widget", { height }),
   quitApp: () => invoke<void>("quit_app"),
   // Presets
   runPreset: (projectPath: string, presetId: string) =>
@@ -80,6 +82,10 @@ export const ipc = {
 
 export function onSnapshot(cb: (s: Snapshot) => void): Promise<UnlistenFn> {
   return listen<Snapshot>("snapshot", (e) => cb(e.payload));
+}
+
+export function onConfig(cb: (config: AppConfig) => void): Promise<UnlistenFn> {
+  return listen<AppConfig>("config", (e) => cb(e.payload));
 }
 
 export function onToast(cb: (msg: string) => void): Promise<UnlistenFn> {

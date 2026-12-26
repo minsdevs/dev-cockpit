@@ -323,6 +323,8 @@ pub struct AppConfig {
     pub hidden_projects: Vec<String>,
     pub project_overrides: BTreeMap<String, ProjectOverride>,
     pub pinned: bool,
+    /// Show the small status window on the desktop.
+    pub desktop_widget: bool,
     /// "stable" | "beta"
     pub update_channel: String,
     pub check_updates: bool,
@@ -347,6 +349,7 @@ impl Default for AppConfig {
             hidden_projects: Vec::new(),
             project_overrides: BTreeMap::new(),
             pinned: false,
+            desktop_widget: false,
             update_channel: "stable".into(),
             check_updates: true,
         }
