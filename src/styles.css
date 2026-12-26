@@ -414,6 +414,35 @@ select:focus {
   font-weight: 600;
 }
 
+.remote-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin-bottom: 9px;
+  padding: 6px 10px;
+  border-left: 3px solid var(--warn);
+  background: var(--card);
+  font-size: 11px;
+}
+
+.remote-summary button {
+  color: var(--text-1);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+
+.no-remote {
+  flex: none;
+  font-weight: 600;
+  color: var(--text-1);
+  background: var(--mark);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
 .gitline .commit {
   white-space: nowrap;
   overflow: hidden;

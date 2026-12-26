@@ -206,6 +206,16 @@ export default function App() {
       </header>
 
       <main className="main">
+        {view.withoutRemote.length > 0 && (
+          <section className="remote-summary" aria-label="원격 저장소 없음">
+            <strong>원격 저장소 없음 <span>({view.withoutRemote.length})</span></strong>
+            {view.withoutRemote.map((project) => (
+              <button key={project.path} title={project.path} onClick={() => setQuery(project.path)}>
+                {project.name}
+              </button>
+            ))}
+          </section>
+        )}
         {snapshot.conflicts.length > 0 && (
           <div className="banner">
             {snapshot.conflicts.map((c) => (
@@ -407,7 +417,8 @@ function selectView(snapshot: Snapshot, q: string, config: AppConfig | null) {
   const showIdle = config?.showIdleProjects !== false;
   const activeProjects = projects.filter((p) => p.active);
   const idleProjects = showIdle ? projects.filter((p) => !p.active) : [];
-  return { activeProjects, idleProjects, orphans, unlinked, others };
+  const withoutRemote = projects.filter((p) => (p.active || showIdle) && p.git?.remoteConfigured === false);
+  return { activeProjects, idleProjects, withoutRemote, orphans, unlinked, others };
 }
 
 function OtherRow({ svc }: { svc: Service }) {

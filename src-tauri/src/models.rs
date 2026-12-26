@@ -178,6 +178,8 @@ pub struct GitInfo {
     pub dirty_count: u32,
     pub ahead: i32,
     pub behind: i32,
+    /// Whether Git lists any remotes, independent of the current branch's upstream.
+    pub remote_configured: Option<bool>,
     pub last_commit: Option<CommitInfo>,
 }
 

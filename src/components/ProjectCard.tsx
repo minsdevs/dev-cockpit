@@ -266,6 +266,7 @@ export function ProjectCard({ project: p, now, cb }: Props) {
 
       {git && (
         <div className="gitline">
+          {git.remoteConfigured === false && <span className="no-remote">원격 없음</span>}
           <span className="branch" title={git.branch}>
             <IconBranch size={10} />
             {git.branch}
