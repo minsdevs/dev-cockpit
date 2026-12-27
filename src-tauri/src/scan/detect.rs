@@ -66,6 +66,14 @@ pub fn from_process(name: &str, cmd: &str) -> Option<Detected> {
         return Some(d("docker", "Docker", Category::Infra));
     }
 
+    // --- build daemons: they listen for their own tool, not for a browser ---
+    if has("org.gradle.launcher.daemon") {
+        return Some(d("gradle", "Gradle daemon", Category::Other));
+    }
+    if has("kotlincompiledaemon") {
+        return Some(d("kotlin", "Kotlin daemon", Category::Other));
+    }
+
     // --- node ecosystem (command line based) ---
     if has("next-server") || has("next dev") || has("/.bin/next") || has("next start") {
         return Some(d("nextjs", "Next.js", Category::Frontend));
@@ -288,6 +296,19 @@ pub fn from_docker_image(image: &str) -> Option<Detected> {
     })
 }
 
+/// A build daemon outside a project is background noise.
+pub fn is_build_daemon(key: &str) -> bool {
+    matches!(key, "gradle" | "kotlin")
+}
+
+/// An app that runs its helper on a plain runtime names it in the command line:
+/// `Raycast Backend` is a `node` process. Returns that name.
+pub fn helper_of_noise(name: &str, cmd: &str) -> Option<String> {
+    runtime_of(name)?;
+    let title = cmd.split_whitespace().next()?.rsplit('/').next()?;
+    is_noise(title).then(|| title.to_string())
+}
+
 /// Processes that listen on ports but are not development-related.
 /// These are collapsed into the "Other" section of the UI.
 pub fn is_noise(name: &str) -> bool {
@@ -401,6 +422,12 @@ mod tests {
 
     #[test]
     fn noise_filter() {
+        assert_eq!(
+            helper_of_noise("node", "Raycast Backend HOME=/u"),
+            Some("Raycast".into())
+        );
+        assert_eq!(helper_of_noise("node", "node /u/dev/slack-bot/a.js"), None);
+        assert_eq!(helper_of_noise("node", ""), None);
         assert!(is_noise("rapportd"));
         assert!(is_noise("Google Chrome Helper"));
         assert!(is_noise("ControlCe"));

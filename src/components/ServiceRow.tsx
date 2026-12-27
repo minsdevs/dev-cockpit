@@ -7,6 +7,7 @@ import {
   frameworkColor,
   monogram,
   serviceState,
+  serviceUrl,
   tildify,
 } from "../utils";
 import { IconChevron } from "../icons";
@@ -62,7 +63,7 @@ export function ServiceRow({ svc, now, cb }: Props) {
 
   const state = serviceState(svc);
   const port = svc.ports[0] ?? null;
-  const httpUrl = svc.isHttp && port !== null ? `http://localhost:${port}` : null;
+  const httpUrl = serviceUrl(svc);
   // Next to a problem, usage numbers are noise; they stay in the details.
   const meta = [
     svc.cpu !== null && !state.problem ? `CPU ${fmtCpu(svc.cpu)}` : null,

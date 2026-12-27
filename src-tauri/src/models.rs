@@ -36,6 +36,10 @@ pub struct Health {
     /// Protocol actually used: "tcp", "http", "none".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check_method: Option<String>,
+    /// The port that shows something in a browser. An API, a build daemon or a
+    /// WebSocket answers too, but a browser would only show an error there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_port: Option<u16>,
 }
 
 fn is_zero_u32(n: &u32) -> bool {

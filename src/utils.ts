@@ -46,6 +46,20 @@ export function serviceState(s: Service): {
   return { level: "ok", problem: null, starting: false };
 }
 
+/** Where a browser shows something of this service. */
+export function serviceUrl(s: Service): string | null {
+  const port = s.health.pagePort;
+  return port ? `http://localhost:${port}` : null;
+}
+
+/** Databases, queues and caches: a browser cannot talk to them. */
+const NOT_WEB = new Set([1433, 1521, 3306, 5432, 5672, 6379, 9042, 9092, 11211, 27017]);
+
+export function containerUrl(c: Container): string | null {
+  const port = c.ports.find((p) => p.host !== null && p.proto === "tcp" && !NOT_WEB.has(p.container));
+  return port ? `http://localhost:${port.host}` : null;
+}
+
 export function containerState(c: Container): {
   level: HealthLevel;
   problem: string | null;

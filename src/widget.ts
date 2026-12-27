@@ -2,7 +2,7 @@
 // ordering and wording rules can be tested without a window.
 
 import type { Container, HealthLevel, Service, Snapshot } from "./types";
-import { containerState, plural, serviceState } from "./utils";
+import { containerState, plural, serviceState, serviceUrl } from "./utils";
 
 export interface WidgetItem {
   key: string;
@@ -11,7 +11,7 @@ export interface WidgetItem {
   /** What is wrong, in words. Null while nothing is. */
   problem: string | null;
   ports: number[];
-  /** Set only when a port is known to answer HTTP. */
+  /** Set only when there is a web page to show. */
   url: string | null;
 }
 
@@ -63,7 +63,7 @@ function group(
       label: s.name,
       ...pick(serviceState(s)),
       ports: unique(s.ports),
-      url: s.isHttp && s.ports.length > 0 ? `http://localhost:${s.ports[0]}` : null,
+      url: serviceUrl(s),
     }));
   const items = [...processes, ...boxes];
   if (items.length === 0) return null;

@@ -28,7 +28,7 @@ const service = (level: HealthLevel | null, port: number, patch: Partial<Service
   cpu: null,
   memBytes: null,
   startedAtMs: null,
-  health: { tcp: true, httpStatus: null, level, detail: null },
+  health: { tcp: true, httpStatus: null, level, detail: null, pagePort: port },
   managed: false,
   managedId: null,
   containerId: null,
@@ -126,13 +126,20 @@ describe("desktop widget", () => {
     expect(model.status).toBe("Nothing running");
   });
 
-  it("links only ports known to speak HTTP and lists a published port once", () => {
+  it("links only ports with a web page and lists a published port once", () => {
     const model = widgetModel(
       {
         ...emptySnapshot(),
         projects: [
           project("web", {
-            services: [service("ok", 3000), service("ok", 5432, { isHttp: false })],
+            services: [
+              service("ok", 3000),
+              // Answers HTTP, but has nothing for a browser.
+              service("ok", 8000, {
+                health: { tcp: true, httpStatus: 426, level: "ok", detail: null },
+              }),
+              service("ok", 5432, { isHttp: false }),
+            ],
             containers: [container()],
           }),
         ],
@@ -141,9 +148,10 @@ describe("desktop widget", () => {
     );
     expect(model.running[0]?.items.map((i) => [i.label, i.ports, i.url])).toEqual([
       ["svc-3000", [3000], "http://localhost:3000"],
+      ["svc-8000", [8000], null],
       ["db", [5432], null],
     ]);
-    expect(model.status).toBe("2 running");
+    expect(model.status).toBe("3 running");
   });
 
   it("lists everything that is open, however much there is", () => {

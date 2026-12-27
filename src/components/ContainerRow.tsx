@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from "react";
 import type { Container } from "../types";
-import { containerState, fmtBytes, fmtCpu } from "../utils";
+import { containerState, containerUrl, fmtBytes, fmtCpu } from "../utils";
 import { IconChevron } from "../icons";
 
 export interface ContainerCallbacks {
@@ -20,7 +20,7 @@ export function ContainerRow({ c, cb }: Props) {
   const running = c.state === "running";
   const name = c.composeService ?? c.name;
   const primary = c.ports.find((p) => p.host !== null) ?? null;
-  const url = primary ? `http://localhost:${primary.host}` : null;
+  const url = containerUrl(c);
   const meta = [
     c.image.split("@")[0],
     c.cpu !== null ? `CPU ${fmtCpu(c.cpu)}` : null,

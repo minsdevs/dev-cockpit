@@ -11,6 +11,8 @@ export interface Health {
   detail: string | null;
   consecutiveFailures?: number;
   checkMethod?: string | null;
+  /** The port that has a web page. Missing when none was found. */
+  pagePort?: number | null;
 }
 
 export interface Service {

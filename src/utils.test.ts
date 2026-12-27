@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { fmtBytes, fmtCpu, fmtUptime, projectMatches, relTime, tildify } from "./utils";
-import type { ProjectView } from "./types";
+import { containerUrl, fmtBytes, fmtCpu, fmtUptime, projectMatches, relTime, tildify } from "./utils";
+import type { Container, ProjectView } from "./types";
 
 describe("formatting", () => {
   it("formats bytes", () => {
@@ -91,5 +91,19 @@ describe("search", () => {
     expect(projectMatches(project, "nest")).toBe(true);
     expect(projectMatches(project, "web")).toBe(true);
     expect(projectMatches(project, "zzz")).toBe(false);
+  });
+});
+
+describe("containerUrl", () => {
+  const url = (...ports: [number | null, number, string?][]) =>
+    containerUrl({
+      ports: ports.map(([host, container, proto = "tcp"]) => ({ host, container, proto })),
+    } as Container);
+
+  it("offers a published port, but not that of a database", () => {
+    expect(url([8080, 80])).toBe("http://localhost:8080");
+    expect(url([15432, 5432])).toBeNull();
+    expect(url([5672, 5672], [15672, 15672])).toBe("http://localhost:15672");
+    expect(url([null, 80], [53, 53, "udp"])).toBeNull();
   });
 });
