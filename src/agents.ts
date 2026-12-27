@@ -36,7 +36,7 @@ export interface AgentList {
   /** "1 waiting", "2 working". One entry without a state when nothing goes on. */
   summary: { state: AgentState | null; text: string }[];
   rows: AgentRow[];
-  /** How many sessions the list leaves out. */
+  /** How many were over more than a day ago, and are left out. */
   hidden: number;
 }
 
@@ -44,8 +44,6 @@ export interface AgentList {
 const ORDER: AgentState[] = ["waiting", "failed", "working", "done"];
 /** Over for this long, it is not news. */
 const OLD_SEC = 24 * 3600;
-/** Finished sessions must not push the others out of sight. */
-const MAX_DONE = 5;
 
 export function agentList(sessions: AgentSession[], nowMs: number): AgentList {
   const isOver = (s: AgentSession) => s.state === "done" || s.state === "failed";
@@ -54,7 +52,7 @@ export function agentList(sessions: AgentSession[], nowMs: number): AgentList {
     const mine = recent.filter((s) => s.state === state);
     // The longest wait first; otherwise what changed last.
     mine.sort((a, b) => (state === "waiting" ? a.since - b.since : b.since - a.since));
-    return state === "done" ? mine.slice(0, MAX_DONE) : mine;
+    return mine;
   });
 
   const summary = ORDER.filter((state) => state !== "done").flatMap((state) => {

@@ -66,13 +66,13 @@ describe("AI sessions widget", () => {
     expect(list.hidden).toBe(2);
   });
 
-  it("shows only the last few finished ones and counts the rest", () => {
+  it("shows every session of the last day, however many", () => {
     const list = agentList(
-      Array.from({ length: 8 }, (_, i) => session("done", i * HOUR)),
+      Array.from({ length: 12 }, (_, i) => session("done", i * HOUR)),
       NOW,
     );
-    expect(list.rows.map((r) => r.time)).toEqual(["just now", "1h ago", "2h ago", "3h ago", "4h ago"]);
-    expect(list.hidden).toBe(3);
+    expect(list.rows).toHaveLength(12);
+    expect(list.hidden).toBe(0);
   });
 
   it("names the app and the folder, once", () => {
