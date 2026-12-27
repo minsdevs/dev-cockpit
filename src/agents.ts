@@ -7,7 +7,7 @@ export type AgentState = "waiting" | "failed" | "working" | "done";
 
 export interface AgentSession {
   id: string;
-  app: "Claude" | "Codex";
+  app: "Claude" | "Codex" | "Antigravity";
   name: string;
   /** Empty for a chat without a project folder. */
   folder: string;

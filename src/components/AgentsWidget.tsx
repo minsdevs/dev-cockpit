@@ -48,8 +48,8 @@ export function AgentsWidget() {
             </ul>
           ) : (
             <p className="agents-note">
-              Claude Code and Codex sessions on this Mac show up here while they work and for a day
-              after.
+              Claude Code, Codex and Antigravity sessions on this Mac show up here while they work
+              and for a day after.
             </p>
           )}
           {list.hidden > 0 && (

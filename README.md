@@ -24,7 +24,7 @@ See [Additional features and RC record](ADDITIONAL_FEATURES.md) and [Signing and
 - **Desktop widgets** — optional windows fixed on the desktop, under all apps:
   - **Open now:** everything that is running or holds a port, and what is not responding.
   - **AI limits:** how much of each AI plan is used and when it resets, read from your own `ai-limits` command.
-  - **AI sessions:** which Claude Code and Codex sessions wait for you, are working, or are done.
+  - **AI sessions:** which Claude Code, Codex and Antigravity sessions wait for you, are working, or are done.
   - **Study** and **To-do:** lists another tool writes, with ticks and links.
   - **Automations:** whether your background jobs ran and succeeded, failed or are late, from launchd and the date of a file each job writes.
 - **Guarded control** — detected or explicitly configured start commands; process-group stop/restart; confirmation for low-confidence attribution.

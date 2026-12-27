@@ -15,6 +15,8 @@ use sha2::{Digest, Sha256};
 
 use crate::util::{home_dir, now_ms, run_cmd};
 
+mod antigravity;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AgentState {
@@ -30,7 +32,7 @@ pub enum AgentState {
 #[serde(rename_all = "camelCase")]
 pub struct AgentSession {
     pub id: String,
-    /// "Claude" | "Codex"
+    /// "Claude" | "Codex" | "Antigravity"
     pub app: String,
     pub name: String,
     /// Empty when the app made the folder itself, for a chat without a project.
@@ -46,6 +48,8 @@ pub struct AgentSession {
 static LINKS: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 /// What was read of each Codex session, so only new lines are read again.
 static ROLLOUTS: Mutex<Option<HashMap<PathBuf, Rollout>>> = Mutex::new(None);
+/// The same for the databases of Antigravity.
+static ANTIGRAVITY: Mutex<Option<antigravity::Known>> = Mutex::new(None);
 
 pub fn read() -> Vec<AgentSession> {
     let home = PathBuf::from(home_dir());
@@ -57,6 +61,14 @@ pub fn read() -> Vec<AgentSession> {
             &home.join(".codex"),
             now,
             rollouts.get_or_insert_default(),
+        ));
+    }
+    {
+        let mut known = ANTIGRAVITY.lock().unwrap_or_else(|e| e.into_inner());
+        found.extend(antigravity::sessions(
+            &home.join(".gemini"),
+            now,
+            known.get_or_insert_default(),
         ));
     }
     let links = found
@@ -319,7 +331,7 @@ fn codex_sessions(dir: &Path, now: f64, known: &mut HashMap<PathBuf, Rollout>) -
         if rollout.update(&path).is_none() {
             continue;
         }
-        if let Some(state) = codex_state(&rollout, now, codex_runs_since_before) {
+        if let Some(state) = codex_state(&rollout, now, |at| runs_since_before_named("codex", at)) {
             let Meta { id, cwd, .. } = &rollout.meta;
             let names = names.get_or_insert_with(|| codex_names(&dir.join("session_index.jsonl")));
             // The app registers this link; a terminal session is not in it.
@@ -535,7 +547,8 @@ fn runs_since_before(pid: i32, at: f64) -> bool {
     process(pid).is_some_and(|p| p.pbi_start_tvsec as f64 <= at)
 }
 
-fn codex_runs_since_before(at: f64) -> bool {
+/// The same for any process whose name starts like this.
+fn runs_since_before_named(name: &str, at: f64) -> bool {
     let mut pids = vec![0i32; 8192];
     // SAFETY: the kernel writes at most the given number of bytes.
     let count = unsafe {
@@ -543,8 +556,8 @@ fn codex_runs_since_before(at: f64) -> bool {
     };
     pids.truncate(count.max(0) as usize);
     pids.into_iter().filter_map(process).any(|p| {
-        let name: Vec<u8> = p.pbi_comm.iter().map(|&c| c as u8).collect();
-        name.starts_with(b"codex") && p.pbi_start_tvsec as f64 <= at
+        let its: Vec<u8> = p.pbi_comm.iter().map(|&c| c as u8).collect();
+        its.starts_with(name.as_bytes()) && p.pbi_start_tvsec as f64 <= at
     })
 }
 

@@ -19,7 +19,7 @@ const WIDGETS = [
   { setting: "desktopWidget", name: "Open now widget", hint: "servers and ports" },
   { setting: "limitsWidget", name: "AI limits widget", hint: "needs the ai-limits command" },
   { setting: "studyWidget", name: "Study widget", hint: "needs study.json" },
-  { setting: "agentsWidget", name: "AI sessions widget", hint: "Claude and Codex" },
+  { setting: "agentsWidget", name: "AI sessions widget", hint: "Claude, Codex, Antigravity" },
   { setting: "todoWidget", name: "To-do widget", hint: "needs todo.json" },
   { setting: "automationsWidget", name: "Automations widget", hint: "needs automations.json" },
 ] as const;
