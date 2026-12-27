@@ -2,9 +2,12 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import App from "./App";
+import "./styles.css";
+import { AgentsWidget } from "./components/AgentsWidget";
 import { DesktopWidget } from "./components/DesktopWidget";
 import { LimitsWidget } from "./components/LimitsWidget";
-import "./styles.css";
+import { StudyWidget } from "./components/StudyWidget";
+import { TodoWidget } from "./components/TodoWidget";
 
 // The panel is a native-feeling widget: no browser context menu.
 document.addEventListener("contextmenu", (e) => {
@@ -21,6 +24,12 @@ function Window() {
       return <DesktopWidget />;
     case "limits-widget":
       return <LimitsWidget />;
+    case "study-widget":
+      return <StudyWidget />;
+    case "agents-widget":
+      return <AgentsWidget />;
+    case "todo-widget":
+      return <TodoWidget />;
     default:
       return <App />;
   }

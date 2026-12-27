@@ -14,6 +14,15 @@ interface Props {
   push: (msg: string) => void;
 }
 
+/** Named as in the tray menu, under Desktop Widgets. */
+const WIDGETS = [
+  { setting: "desktopWidget", name: "Open now widget", hint: "servers, ports, recent files" },
+  { setting: "limitsWidget", name: "AI limits widget", hint: "needs the ai-limits command" },
+  { setting: "studyWidget", name: "Study widget", hint: "needs study.json" },
+  { setting: "agentsWidget", name: "AI sessions widget", hint: "Claude and Codex" },
+  { setting: "todoWidget", name: "To-do widget", hint: "needs todo.json" },
+] as const;
+
 export function SettingsView({ config, save, onClose, push }: Props) {
   const [autostart, setAutostart] = useState(false);
   const [version, setVersion] = useState("");
@@ -89,26 +98,18 @@ export function SettingsView({ config, save, onClose, push }: Props) {
               onChange={(e) => update({ pinned: e.target.checked })}
             />
           </div>
-          <div className="set-row">
-            <label>
-              Desktop widget <span className="hint">(drag its title to move it)</span>
-            </label>
-            <input
-              type="checkbox"
-              checked={config.desktopWidget}
-              onChange={(e) => update({ desktopWidget: e.target.checked })}
-            />
-          </div>
-          <div className="set-row">
-            <label>
-              AI limits widget <span className="hint">(needs the ai-limits command)</span>
-            </label>
-            <input
-              type="checkbox"
-              checked={config.limitsWidget}
-              onChange={(e) => update({ limitsWidget: e.target.checked })}
-            />
-          </div>
+          {WIDGETS.map(({ setting, name, hint }) => (
+            <div className="set-row" key={setting}>
+              <label>
+                {name} <span className="hint">({hint})</span>
+              </label>
+              <input
+                type="checkbox"
+                checked={config[setting]}
+                onChange={(e) => update({ [setting]: e.target.checked })}
+              />
+            </div>
+          ))}
           <div className="set-row">
             <label>Editor app</label>
             <input

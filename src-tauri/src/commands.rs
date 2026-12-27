@@ -3,10 +3,13 @@
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
+use crate::agents::AgentSession;
 use crate::ai_limits::AiLimits;
 use crate::models::{AppConfig, LogLine, LogSessionInfo, Snapshot};
 use crate::recent_files::{RecentFile, RecentFiles};
 use crate::state::AppState;
+use crate::study::StudyPlan;
+use crate::todo::TodoItem;
 use crate::{config, control};
 
 #[tauri::command]
@@ -259,6 +262,46 @@ pub async fn get_ai_limits(fresh: bool) -> Result<Option<AiLimits>, String> {
     tauri::async_runtime::spawn_blocking(move || crate::ai_limits::read(fresh))
         .await
         .map_err(|e| e.to_string())?
+}
+
+#[tauri::command(async)]
+pub fn get_study_plan() -> Result<Option<StudyPlan>, String> {
+    crate::study::read()
+}
+
+#[tauri::command(async)]
+pub fn set_study_done(id: String, done: bool) -> Result<(), String> {
+    crate::study::set_done(&id, done)
+}
+
+#[tauri::command(async)]
+pub fn open_study_link(url: String) -> Result<(), String> {
+    crate::study::open(&url)
+}
+
+#[tauri::command(async)]
+pub fn get_agent_sessions() -> Vec<AgentSession> {
+    crate::agents::read()
+}
+
+#[tauri::command(async)]
+pub fn open_agent_session(id: String) -> Result<(), String> {
+    crate::agents::open(&id)
+}
+
+#[tauri::command(async)]
+pub fn get_todos() -> Result<Option<Vec<TodoItem>>, String> {
+    crate::todo::read()
+}
+
+#[tauri::command(async)]
+pub fn set_todo_done(id: String, done: bool) -> Result<(), String> {
+    crate::todo::set_done(&id, done)
+}
+
+#[tauri::command(async)]
+pub fn open_todo_link(url: String) -> Result<(), String> {
+    crate::todo::open(&url)
 }
 
 #[tauri::command(async)]

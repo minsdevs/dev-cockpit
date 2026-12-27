@@ -66,26 +66,26 @@ After launch, use the menu-bar gauge icon.
 | Pin | Keep the panel visible on focus loss |
 | Panel → Pause, or Tray → Pause Monitoring | Stop periodic scans |
 | Panel → Refresh, or Tray → Rescan Now | Force scan and project rediscovery |
-| Tray → Desktop Widget | Show or hide the desktop widget |
-| Tray → AI Limits Widget | Show or hide the AI limits widget |
+| Tray → Desktop Widgets | Show or hide each desktop widget |
 
 The panel groups projects into **Running**, **Running outside a project**, unlinked containers, **Not running**, **Other open ports**, and **No remote repository**. Two processes on one port are reported at the top.
 
 A green dot means the process or container is running. It turns yellow or red, with the reason in words, only when a check found a problem. Open a row to see whether its health was checked at all.
 
-### Desktop widget
+### Desktop widgets
 
-Turn on **Settings → Desktop widget**. The widget stays on the desktop under every app and on every Space, and does not take focus.
+There are five, each turned on in **Settings** or **Tray → Desktop Widgets**. They stay on the desktop under every app and on every Space, and do not take focus. Drag a widget by its title to move it; the position is remembered.
+
+#### Open now
 
 - It lists everything, without a maximum: what is running (problems first) and other open ports by program. If the list is longer than the screen, it scrolls.
 - **Settings → Other open ports** also hides that column here.
 - **Recent files** are the 12 documents (PDF, Word, HWP, PowerPoint, Excel, iWork) changed last in your home folder, at most three from one folder. Click one to open it. Spotlight supplies the names; contents are not read.
-- Drag the **Dev Cockpit** title to move it. The position is remembered.
 - Click it, or **Open panel**, to open the panel. **Open** opens the project's web address.
 
-### AI limits widget
+#### AI limits
 
-Turn on **Settings → AI limits widget**. It shows how much of each AI plan is used, per period, and when that starts over. The bar turns yellow at 70% and red at 90%. Numbers that are not current are dimmed and say how old they are. Point at a cell for the exact reset time, and drag the **AI limits** title to move the widget.
+It shows how much of each AI plan is used, per period, and when that starts over. The bar turns yellow at 70% and red at 90%. Numbers that are not current are dimmed and say how old they are. Point at a cell for the exact reset time.
 
 Dev Cockpit does not ask any AI service itself. It runs `~/.local/bin/ai-limits --widget`, a command you provide, every two minutes (not while monitoring is paused). **Refresh** adds `--refresh`. The command prints:
 
@@ -96,6 +96,36 @@ Dev Cockpit does not ask any AI service itself. It runs `~/.local/bin/ai-limits 
 ```
 
 Only `name`, `limits` and `usedPercent` are required. Times are seconds since 1970, `minutes` is the length of the period, and `group` names the models when a service counts them apart. Set `failed` when the numbers are older ones because the last read did not work.
+
+#### AI sessions
+
+Claude Code and Codex sessions on this Mac: which one waits for you, which failed, which is still working and for how long, and which are done. It reads the state files those tools keep in `~/.claude` and `~/.codex`, and never what was said in a session. Codex does not note that it waits for a permission: such a session shows as working, and as waiting after an hour without news.
+
+#### Study and To-do
+
+Both show a list another tool writes, such as a script or an AI assistant. Dev Cockpit reads the file, keeps your ticks in a file of its own (`study-done.json`, `todo-done.json`), and never changes the list. Rewrite the list whenever you like: a tick stays as long as the item keeps its `id`.
+
+`~/Library/Application Support/com.min0504.devcockpit/study.json` holds the study days: the coming ones, and the last one if you want to be told what was left of it:
+
+```json
+{"syncedAt": 1798334288, "days": [{"date": "2027-01-04", "start": "14:00", "end": "18:00",
+  "title": "Networks", "notes": ["Exam at 20:00"], "links": [],
+  "steps": [{"id": "2027-01-04/textbook", "label": "Textbook", "text": "p.120–142",
+    "links": [{"label": "Chapter 7", "url": "https://example.com/7"}]}]}]}
+```
+
+Only `date`, `title`, `steps`, and each step's `id` and `label` are required. `syncedAt` is in seconds since 1970; an old one is pointed out.
+
+`todo.json` in the same folder holds what you have to do yourself:
+
+```json
+[{"id": "library-books", "title": "Return the library books", "due": "2027-01-15T18:00",
+  "detail": "Main building, first floor", "links": [{"label": "Map", "url": "https://example.com/map"}]}]
+```
+
+Only `id` and `title` are required. `due` is a local date, with a time if there is one.
+
+Links may be web pages or links into apps (`myapp://…`). Links to files are refused, and only a link that is in the list now can be opened.
 
 ## 3. Services and attribution safety
 

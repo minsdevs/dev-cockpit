@@ -2,8 +2,10 @@
 //! App wiring: tray, panel window behavior, plugins,
 //! background monitor.
 
+pub mod agents;
 pub mod ai_limits;
 pub mod backup;
+pub mod checks;
 pub mod commands;
 pub mod config;
 pub mod control;
@@ -20,7 +22,9 @@ pub mod recent_files;
 pub mod scan;
 pub mod session;
 pub mod state;
+pub mod study;
 pub mod timeline;
+pub mod todo;
 pub mod tools;
 pub mod tray_toggle;
 pub mod update_recovery;
@@ -30,7 +34,7 @@ pub mod widget;
 
 use std::time::Instant;
 
-use tauri::menu::{CheckMenuItem, MenuBuilder, MenuItem, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, MenuBuilder, MenuItem, PredefinedMenuItem, SubmenuBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
@@ -159,6 +163,14 @@ pub fn run() {
             commands::open_panel,
             commands::resize_widget,
             commands::get_ai_limits,
+            commands::get_study_plan,
+            commands::set_study_done,
+            commands::open_study_link,
+            commands::get_agent_sessions,
+            commands::open_agent_session,
+            commands::get_todos,
+            commands::set_todo_done,
+            commands::open_todo_link,
             commands::get_recent_files,
             commands::open_recent_file,
             commands::quit_app,
@@ -275,8 +287,11 @@ fn build_tray(app: &AppHandle, config: &models::AppConfig) -> tauri::Result<()> 
             .set_menu_item(kind, item.clone());
         tauri::Result::Ok(item)
     };
-    let overview = widget_item(widget::Kind::Overview)?;
-    let limits = widget_item(widget::Kind::Limits)?;
+    let mut widgets = SubmenuBuilder::new(app, "Desktop Widgets");
+    for kind in widget::Kind::ALL {
+        widgets = widgets.item(&widget_item(kind)?);
+    }
+    let widgets = widgets.build()?;
     let autostart = {
         use tauri_plugin_autostart::ManagerExt;
         let enabled = app.autolaunch().is_enabled().unwrap_or(false);
@@ -294,8 +309,7 @@ fn build_tray(app: &AppHandle, config: &models::AppConfig) -> tauri::Result<()> 
         .item(&open)
         .item(&scan)
         .separator()
-        .item(&overview)
-        .item(&limits)
+        .item(&widgets)
         .item(&pause)
         .item(&autostart)
         .item(&PredefinedMenuItem::separator(app)?)

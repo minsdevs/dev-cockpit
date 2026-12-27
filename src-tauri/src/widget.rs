@@ -21,16 +21,31 @@ pub enum Kind {
     Overview,
     /// How much of each AI plan is used.
     Limits,
+    /// What to study today, step by step.
+    Study,
+    /// Which AI coding sessions work, wait or are finished.
+    Agents,
+    /// What only the user can do, by due date.
+    Todo,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 2] = [Kind::Overview, Kind::Limits];
+    pub const ALL: [Kind; 5] = [
+        Kind::Overview,
+        Kind::Limits,
+        Kind::Study,
+        Kind::Agents,
+        Kind::Todo,
+    ];
 
     /// Window label, also the id of its tray menu item.
     pub fn label(self) -> &'static str {
         match self {
             Kind::Overview => "widget",
             Kind::Limits => "limits-widget",
+            Kind::Study => "study-widget",
+            Kind::Agents => "agents-widget",
+            Kind::Todo => "todo-widget",
         }
     }
 
@@ -40,8 +55,11 @@ impl Kind {
 
     pub fn menu_text(self) -> &'static str {
         match self {
-            Kind::Overview => "Desktop Widget",
-            Kind::Limits => "AI Limits Widget",
+            Kind::Overview => "Open Now",
+            Kind::Limits => "AI Limits",
+            Kind::Study => "Today\u{2019}s Study",
+            Kind::Agents => "AI Sessions",
+            Kind::Todo => "To Do",
         }
     }
 
@@ -49,6 +67,9 @@ impl Kind {
         match self {
             Kind::Overview => config.desktop_widget,
             Kind::Limits => config.limits_widget,
+            Kind::Study => config.study_widget,
+            Kind::Agents => config.agents_widget,
+            Kind::Todo => config.todo_widget,
         }
     }
 
@@ -56,6 +77,9 @@ impl Kind {
         let setting = match self {
             Kind::Overview => &mut config.desktop_widget,
             Kind::Limits => &mut config.limits_widget,
+            Kind::Study => &mut config.study_widget,
+            Kind::Agents => &mut config.agents_widget,
+            Kind::Todo => &mut config.todo_widget,
         };
         *setting = !*setting;
     }
@@ -63,17 +87,15 @@ impl Kind {
     fn width(self) -> f64 {
         match self {
             Kind::Overview => 980.0,
-            Kind::Limits => 560.0,
+            Kind::Study => 620.0,
+            Kind::Limits | Kind::Agents | Kind::Todo => 560.0,
         }
     }
 
     /// Kept apart from config.json: a position belongs to this Mac's screens
     /// and must not travel with a settings backup.
     fn position_path(self) -> PathBuf {
-        config::config_dir().join(match self {
-            Kind::Overview => "widget.json",
-            Kind::Limits => "limits-widget.json",
-        })
+        config::config_dir().join(format!("{}.json", self.label()))
     }
 }
 
@@ -85,8 +107,8 @@ const MIN_ROOM: f64 = 200.0;
 /// Space left below the widget when its content reaches the end of the screen.
 const BOTTOM_GAP: f64 = 12.0;
 const MARGIN: f64 = 24.0;
-/// About how tall the limits widget is, to start it above the bottom edge.
-const LIMITS_HEIGHT: f64 = 360.0;
+/// About how tall a widget is that starts at the bottom of the screen.
+const START_HEIGHT: f64 = 360.0;
 /// A drag sends a stream of move events; store only where it ended.
 const SAVE_DELAY: Duration = Duration::from_millis(500);
 
@@ -106,7 +128,7 @@ struct Area {
 }
 
 #[derive(Default)]
-pub struct WidgetState([Slot; 2]);
+pub struct WidgetState([Slot; Kind::ALL.len()]);
 
 /// What is remembered about one widget while the app runs.
 #[derive(Default)]
@@ -317,7 +339,7 @@ fn areas(app: &AppHandle) -> Vec<Area> {
 }
 
 /// The stored position when its title is still on a screen, else a corner of
-/// the primary screen (the first area) that the other widget does not start in.
+/// the primary screen (the first area) that no other widget starts in.
 fn position(kind: Kind, saved: Option<Point>, areas: &[Area]) -> Point {
     let fitted = |p: Point| {
         let a = areas.iter().find(|a| holds_title(a, p))?;
@@ -333,16 +355,19 @@ fn position(kind: Kind, saved: Option<Point>, areas: &[Area]) -> Point {
                 y: MARGIN * 2.0,
             };
         };
-        match kind {
-            Kind::Overview => Point {
-                x: a.x + a.width - kind.width() - MARGIN,
-                y: a.y + MARGIN,
-            },
-            Kind::Limits => Point {
-                x: a.x + MARGIN,
-                y: (a.y + a.height - LIMITS_HEIGHT - MARGIN).max(a.y + MARGIN),
-            },
-        }
+        let (left, right) = (a.x + MARGIN, a.x + a.width - kind.width() - MARGIN);
+        let (top, bottom) = (
+            a.y + MARGIN,
+            (a.y + a.height - START_HEIGHT - MARGIN).max(a.y + MARGIN),
+        );
+        let (x, y) = match kind {
+            Kind::Overview => (right, top),
+            Kind::Study => (left, top),
+            Kind::Limits => (left, bottom),
+            Kind::Todo => (a.x + (a.width - kind.width()) / 2.0, bottom),
+            Kind::Agents => (right, bottom),
+        };
+        Point { x, y }
     })
 }
 
@@ -423,20 +448,23 @@ mod tests {
     }
 
     #[test]
-    fn the_two_widgets_start_apart_and_keep_their_own_files() {
-        let overview = position(Kind::Overview, None, &[LEFT_DISPLAY]);
-        let limits = position(Kind::Limits, None, &[LEFT_DISPLAY]);
+    fn widgets_start_apart_and_keep_their_own_files() {
+        let start = |k: Kind| (k, position(k, None, &[LEFT_DISPLAY]));
         assert_eq!(
-            limits,
+            start(Kind::Limits).1,
             Point {
                 x: -1896.0,
                 y: 696.0
             }
         );
-        assert!(limits.x + Kind::Limits.width() < overview.x);
-        assert_ne!(Kind::Overview.position_path(), Kind::Limits.position_path());
-        for kind in Kind::ALL {
-            assert_eq!(Kind::from_label(kind.label()), Some(kind));
+        let all = Kind::ALL.map(start);
+        for (i, (a, at)) in all.iter().enumerate() {
+            assert_eq!(Kind::from_label(a.label()), Some(*a));
+            for (b, bt) in &all[i + 1..] {
+                let beside = at.x + a.width() <= bt.x || bt.x + b.width() <= at.x;
+                assert!(beside || (at.y - bt.y).abs() >= START_HEIGHT, "{a:?} {b:?}");
+                assert_ne!(a.position_path(), b.position_path());
+            }
         }
         assert_eq!(Kind::from_label("main"), None);
     }

@@ -347,6 +347,9 @@ export interface AppConfig {
   pinned: boolean;
   desktopWidget: boolean;
   limitsWidget: boolean;
+  studyWidget: boolean;
+  agentsWidget: boolean;
+  todoWidget: boolean;
   updateChannel: string;
   checkUpdates: boolean;
 }

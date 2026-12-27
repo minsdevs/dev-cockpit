@@ -162,6 +162,42 @@ export function useAiLimits(paused: boolean): {
   return { state, busy, refresh };
 }
 
+export type Polled<T> = { value: T; error: null } | { value: null; error: string } | null;
+
+/** Ask for something again and again. Null until the first answer. `reload` asks right away. */
+export function usePolled<T>(
+  load: () => Promise<T>,
+  ms: number,
+  paused: boolean,
+): { state: Polled<T>; reload: () => Promise<void> } {
+  const [state, setState] = useState<Polled<T>>(null);
+  const latest = useRef(load);
+  latest.current = load;
+  const reload = useCallback(
+    () =>
+      latest
+        .current()
+        .then((value) => setState({ value, error: null }))
+        .catch((e) => setState({ value: null, error: String(e) })),
+    [],
+  );
+  useEffect(() => {
+    if (paused) return;
+    reload();
+    const t = window.setInterval(reload, ms);
+    // A covered desktop window is throttled; catch up when it shows again.
+    const onVisible = () => {
+      if (document.visibilityState === "visible") reload();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(t);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [ms, paused, reload]);
+  return { state, reload };
+}
+
 /**
  * Keep a desktop widget's window exactly as tall as its content, so it never
  * covers desktop icons with empty space.
