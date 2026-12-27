@@ -6,7 +6,7 @@ import type { StudyPlan } from "./study";
 import type { TodoItem } from "./todo";
 import type {
   AiLimits, AppConfig, DiagnosticBundle, ExportResult, ImportPreview, LaunchResult, LaunchTarget,
-  LogLine, LogsPayload, PreflightPlan, Preset, PresetProgress, RecentFile, RecoveryRecord, Snapshot,
+  LogLine, LogsPayload, PreflightPlan, Preset, PresetProgress, RecoveryRecord, Snapshot,
   TimelineEvent, ToolLaunchResult, UpdateInfo,
 } from "./types";
 
@@ -59,10 +59,6 @@ export const ipc = {
   /** Null when no list was written yet. */
   getAutomations: () => invoke<Automations | null>("get_automations"),
   openAutomationLog: (id: string) => invoke<void>("open_automation_log", { id }),
-  getRecentFiles: () => invoke<RecentFile[]>("get_recent_files"),
-  openRecentFile: (path: string) => invoke<void>("open_recent_file", { path }),
-  /** Show the file selected in its Finder window. */
-  revealRecentFile: (path: string) => invoke<void>("reveal_recent_file", { path }),
   quitApp: () => invoke<void>("quit_app"),
   // Presets
   runPreset: (projectPath: string, presetId: string) =>

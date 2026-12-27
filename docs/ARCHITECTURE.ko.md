@@ -47,7 +47,6 @@ Tauri v2, Rust 2021, React 19, strict TypeScript와 CSS를 사용합니다. 루�
 | `update_recovery.rs` | Node installer journal의 시작 시 복구, OS lock, bundle hash 및 보수적 rollback. |
 | `tools.rs` | 확인 후 실행 중인 loopback Code Intelligence로 전달. |
 | `panel_place.rs` | 패널을 여는 자리: 메뉴바 아이콘 아래, 항상 화면 안. |
-| `recent_files.rs` | Spotlight로 찾은 최근 문서. 목록에 내놓은 파일만 열거나 Finder에서 보여 준다. |
 | `tray_toggle.rs` | 메뉴바 클릭이 패널을 열지 닫을지를 누른 순간의 상태로 결정. |
 | `ai_limits.rs` | 사용자의 `~/.local/bin/ai-limits --widget`을 실행하고 JSON을 검사합니다. AI 서비스에 직접 묻지 않고 인증 정보도 읽지 않습니다. |
 | `checks.rs` | 다른 도구가 쓴 목록(`<name>.json`), 사용자의 체크(`<name>-done.json`), 목록에 있는 링크 열기. |

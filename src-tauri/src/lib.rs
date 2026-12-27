@@ -19,7 +19,6 @@ pub mod notify;
 pub mod panel_place;
 pub mod preflight;
 pub mod preset;
-pub mod recent_files;
 pub mod scan;
 pub mod session;
 pub mod state;
@@ -136,7 +135,6 @@ pub fn run() {
         .manage(AppState::new(app_config, startup_notice))
         .manage(widget::WidgetState::default())
         .manage(TrayToggle::default())
-        .manage(recent_files::RecentFiles::default())
         .manage(update_recovery::RecoveryStatus(std::sync::Mutex::new(
             "recovering".into(),
         )))
@@ -174,9 +172,6 @@ pub fn run() {
             commands::open_todo_link,
             commands::get_automations,
             commands::open_automation_log,
-            commands::get_recent_files,
-            commands::open_recent_file,
-            commands::reveal_recent_file,
             commands::quit_app,
             commands::run_preset,
             commands::stop_preset,

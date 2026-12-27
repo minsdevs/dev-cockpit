@@ -139,13 +139,6 @@ export interface AiLimits {
   }[];
 }
 
-/** A document changed in the last two weeks. */
-export interface RecentFile {
-  path: string;
-  name: string;
-  changedEpochSec: number;
-}
-
 export interface Snapshot {
   seq: number;
   generatedAtMs: number;

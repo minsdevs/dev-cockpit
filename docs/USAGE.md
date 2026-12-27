@@ -80,12 +80,11 @@ There are six, each turned on in **Settings** or **Tray → Desktop Widgets**. T
 
 - It lists everything, without a maximum: what is running (problems first) and other open ports by program. If the list is longer than the screen, it scrolls.
 - **Settings → Other open ports** also hides that column here.
-- **Recent files** are the 12 documents (PDF, Word, HWP, PowerPoint, Excel, iWork) changed last in your home folder, at most three from one folder. Click one, or **Open**, to open it; **Show in Finder** shows it selected in its folder. Spotlight supplies the names; contents are not read.
 - Click it, or **Open panel**, to open the panel. **Open** opens the project's web address.
 
 #### AI limits
 
-It shows how much of each AI plan is used, per period, and when that starts over. The bar turns yellow at 70% and red at 90%. Numbers that are not current are dimmed and say how old they are. Point at a cell for the exact reset time.
+It shows how much of each AI plan is used, per period, and when that starts over. Plans that count from the first use say so until then, as in `resets 5h after first use`. The bar turns yellow at 70% and red at 90%. Numbers that are not current are dimmed and say how old they are. Point at a cell for the exact reset time.
 
 Dev Cockpit does not ask any AI service itself. It runs `~/.local/bin/ai-limits --widget`, a command you provide, every two minutes (not while monitoring is paused). **Refresh** adds `--refresh`. The command prints:
 
