@@ -76,8 +76,20 @@ describe("AI limits widget", () => {
     ]);
   });
 
-  it("shows no reset for an unused limit, and empties one whose reset has passed", () => {
-    expect(cellOf(0).resets).toBeNull();
+  it("says when an unused limit resets, also while its time does not run yet", () => {
+    expect(cellOf(0)).toMatchObject({ resets: "resets in 1h", resetsAt: sec + 3600 });
+    // `service` was read 60 s ago: a full period from then means nothing was used.
+    const read = sec - 60;
+    expect(cellOf(0, read + 5 * 3600 + 2)).toMatchObject({
+      resets: "resets 5h after first use",
+      resetsAt: null,
+    });
+    expect(cellOf(1, read + 5 * 3600 + 2).resets).toBe("resets in 5h");
+    const week = limitsTable({ services: [service({ limits: [limit(10080, 0, read + 7 * 86400)] })] }, NOW);
+    expect(week.rows[0]!.cells[0]!.resets).toBe("resets 7d after first use");
+  });
+
+  it("shows no reset it does not know, and empties a limit whose reset has passed", () => {
     expect(cellOf(48, null).resets).toBeNull();
     expect(cellOf(94, sec - 1)).toMatchObject({ text: "0%", level: "ok", resets: null });
   });

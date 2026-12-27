@@ -11,8 +11,9 @@ export interface LimitCell {
   text: string;
   usedUp: boolean;
   level: HealthLevel;
-  /** "resets in 3h 58m". Null when unused, because nothing is waiting. */
+  /** "resets in 3h 58m", or "resets 5h after first use" while the time does not run yet. */
   resets: string | null;
+  /** Null as long as no moment is fixed. */
   resetsAt: number | null;
 }
 
@@ -37,6 +38,8 @@ const WARN = 70;
 const DOWN = 90;
 /** The numbers are read again every few minutes; older than this is not now. */
 const STALE_SEC = 15 * 60;
+/** How long reading the numbers can take. */
+const READ_SEC = 60;
 
 export function limitsTable(data: AiLimits, nowMs: number): LimitsTable {
   const periods = [
@@ -68,7 +71,7 @@ export function limitsTable(data: AiLimits, nowMs: number): LimitsTable {
               : null,
         cells: periods.map((minutes) => {
           const limit = mine.find((l) => (l.minutes ?? 0) === minutes);
-          return limit ? cell(limit.usedPercent, limit.resetsAt, nowMs) : null;
+          return limit ? cell(limit, s.updatedAt, nowMs) : null;
         }),
       };
     });
@@ -77,16 +80,34 @@ export function limitsTable(data: AiLimits, nowMs: number): LimitsTable {
   return { columns: periods.map(periodName), rows };
 }
 
-function cell(percent: number, resetsAt: number | null, nowMs: number): LimitCell {
+function cell(
+  { usedPercent, resetsAt, minutes }: AiLimits["services"][number]["limits"][number],
+  readAt: number | null,
+  nowMs: number,
+): LimitCell {
   // A limit whose reset time has passed is empty again, whatever was read before.
-  const used = resetsAt !== null && resetsAt * 1000 <= nowMs ? 0 : percent;
+  const passed = resetsAt !== null && resetsAt * 1000 <= nowMs;
+  const used = passed ? 0 : usedPercent;
+  // Codex and Antigravity start the time at the first use. Until then they
+  // report a full period from the moment they are asked, which never comes closer.
+  const periodSec = (minutes ?? 0) * 60;
+  const waiting =
+    used === 0 &&
+    periodSec > 0 &&
+    resetsAt !== null &&
+    readAt !== null &&
+    Math.abs(resetsAt - readAt - periodSec) <= READ_SEC;
   return {
     used,
     text: used >= 100 ? "Used up" : percentText(used),
     usedUp: used >= 100,
     level: used >= DOWN ? "down" : used >= WARN ? "warn" : "ok",
-    resets: used > 0 && resetsAt !== null ? `resets in ${timeLeft(resetsAt * 1000 - nowMs)}` : null,
-    resetsAt,
+    resets: waiting
+      ? `resets ${timeLeft(periodSec * 1000)} after first use`
+      : resetsAt !== null && !passed
+        ? `resets in ${timeLeft(resetsAt * 1000 - nowMs)}`
+        : null,
+    resetsAt: waiting || passed ? null : resetsAt,
   };
 }
 

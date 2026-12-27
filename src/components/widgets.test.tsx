@@ -6,7 +6,6 @@ import type { Automations } from "../automations";
 import { ipc } from "../ipc";
 import { emptySnapshot, type AppConfig } from "../types";
 import { AutomationsWidget } from "./AutomationsWidget";
-import { DesktopWidget } from "./DesktopWidget";
 
 vi.mock("../ipc", () => {
   const listen = () => Promise.resolve(() => {});
@@ -17,9 +16,6 @@ vi.mock("../ipc", () => {
       isPaused: vi.fn(),
       resizeWidget: vi.fn(async () => {}),
       openPanel: vi.fn(async () => {}),
-      getRecentFiles: vi.fn(),
-      openRecentFile: vi.fn(async () => {}),
-      revealRecentFile: vi.fn(async () => {}),
       getAutomations: vi.fn(),
       openAutomationLog: vi.fn(async () => {}),
     },
@@ -29,7 +25,6 @@ vi.mock("../ipc", () => {
   };
 });
 
-const FILE = { path: "/tmp/docs/report.pdf", name: "report.pdf", changedEpochSec: 0 };
 const JOBS: Automations = {
   checkedAt: Date.now(),
   jobs: [
@@ -64,7 +59,6 @@ beforeEach(() => {
   vi.mocked(ipc.getConfig).mockResolvedValue({ theme: "light" } as AppConfig);
   vi.mocked(ipc.getSnapshot).mockResolvedValue(emptySnapshot());
   vi.mocked(ipc.isPaused).mockResolvedValue(false);
-  vi.mocked(ipc.getRecentFiles).mockResolvedValue([FILE]);
   vi.mocked(ipc.getAutomations).mockResolvedValue(JOBS);
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
@@ -85,30 +79,6 @@ const click = (text: string) =>
     const button = [...container.querySelectorAll("button")].find((b) => b.textContent === text);
     button!.click();
   });
-
-describe("a recent file", () => {
-  it("is shown in Finder without being opened, and opened without Finder", async () => {
-    await render(<DesktopWidget />);
-    await click("Show in Finder");
-    expect(ipc.revealRecentFile).toHaveBeenCalledExactlyOnceWith(FILE.path);
-    expect(ipc.openRecentFile).not.toHaveBeenCalled();
-    await click("Open");
-    expect(ipc.openRecentFile).toHaveBeenCalledExactlyOnceWith(FILE.path);
-    expect(ipc.revealRecentFile).toHaveBeenCalledOnce();
-    expect(ipc.openPanel).not.toHaveBeenCalled();
-  });
-
-  it("says so when it is gone, until the next try", async () => {
-    await render(<DesktopWidget />);
-    vi.mocked(ipc.revealRecentFile).mockRejectedValueOnce("This file was moved or deleted.");
-    await click("Show in Finder");
-    expect(container.querySelector("[role=alert]")?.textContent).toBe(
-      "This file was moved or deleted.",
-    );
-    await click("Show in Finder");
-    expect(container.querySelector("[role=alert]")).toBeNull();
-  });
-});
 
 describe("the automations widget", () => {
   it("checks the jobs every minute while it is on", async () => {

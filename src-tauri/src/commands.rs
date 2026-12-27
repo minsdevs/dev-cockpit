@@ -7,7 +7,6 @@ use crate::agents::AgentSession;
 use crate::ai_limits::AiLimits;
 use crate::automations::Automations;
 use crate::models::{AppConfig, LogLine, LogSessionInfo, Snapshot};
-use crate::recent_files::{RecentFile, RecentFiles};
 use crate::state::AppState;
 use crate::study::StudyPlan;
 use crate::todo::TodoItem;
@@ -315,21 +314,6 @@ pub async fn get_automations() -> Result<Option<Automations>, String> {
 #[tauri::command(async)]
 pub fn open_automation_log(id: String) -> Result<(), String> {
     crate::automations::open_log(&id)
-}
-
-#[tauri::command(async)]
-pub fn get_recent_files(files: State<'_, RecentFiles>) -> Result<Vec<RecentFile>, String> {
-    files.refresh()
-}
-
-#[tauri::command(async)]
-pub fn open_recent_file(files: State<'_, RecentFiles>, path: String) -> Result<(), String> {
-    files.open(&path)
-}
-
-#[tauri::command(async)]
-pub fn reveal_recent_file(files: State<'_, RecentFiles>, path: String) -> Result<(), String> {
-    files.reveal(&path)
 }
 
 #[tauri::command]

@@ -82,7 +82,7 @@
 - 주소 의미를 반영한 port conflict 감지.
 - 상한 있는 log filter, pause, clear, copy, follow.
 - cooldown, startup·sleep/wake grace가 있는 native/dev 알림.
-- 바탕화면 위젯(선택): 실행 중인 서비스, 열린 포트, 문제, 최근에 바뀐 문서. 문서마다 **Open**과 **Show in Finder**.
+- 바탕화면 위젯(선택): 실행 중인 서비스, 열린 포트, 문제.
 - AI 한도 위젯(선택): 요금제·기간별 사용량과 초기화 시각. 사용자의 `ai-limits` 명령에서 읽음.
 - AI 세션 위젯(선택): 기다리거나 실패했거나 작업 중이거나 끝난 Claude Code·Codex 세션.
 - 공부·할 일 위젯(선택): `study.json`과 `todo.json`의 목록, 따로 저장하는 체크, 웹과 앱 링크.

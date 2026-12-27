@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { ipc, onConfig, onManagedExited, onPaused, onSnapshot, onToast } from "./ipc";
-import type { AiLimits, AppConfig, RecentFile, Snapshot } from "./types";
+import type { AiLimits, AppConfig, Snapshot } from "./types";
 import { emptySnapshot } from "./types";
 
 export function useSnapshot(): { snapshot: Snapshot; ready: boolean } {
@@ -111,21 +111,6 @@ export function usePausedState(): [boolean, (p: boolean) => void] {
   }, []);
 
   return [paused, setPaused];
-}
-
-/** Documents changed lately, newest first. Keeps the last list on an error. */
-export function useRecentFiles(paused: boolean): RecentFile[] {
-  const [files, setFiles] = useState<RecentFile[]>([]);
-  useEffect(() => {
-    if (paused) return;
-    const load = () => {
-      ipc.getRecentFiles().then(setFiles).catch(() => {});
-    };
-    load();
-    const t = window.setInterval(load, 60_000);
-    return () => window.clearInterval(t);
-  }, [paused]);
-  return files;
 }
 
 export type AiLimitsState = AiLimits | "loading" | "missing" | "failed";

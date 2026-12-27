@@ -17,7 +17,7 @@ use crate::models::AppConfig;
 /// Each widget has its own window, setting, menu item and stored position.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// What is running, which ports are open, recent files.
+    /// What is running and which ports are open.
     Overview,
     /// How much of each AI plan is used.
     Limits,
@@ -93,8 +93,7 @@ impl Kind {
 
     fn width(self) -> f64 {
         match self {
-            Kind::Overview => 980.0,
-            Kind::Study => 620.0,
+            Kind::Overview | Kind::Study => 620.0,
             Kind::Limits | Kind::Agents | Kind::Todo | Kind::Automations => 560.0,
         }
     }
@@ -416,7 +415,7 @@ mod tests {
     #[test]
     fn starts_at_the_top_right_of_the_primary_screen() {
         let p = position(Kind::Overview, None, &[LAPTOP, LEFT_DISPLAY]);
-        assert_eq!(p, Point { x: 508.0, y: 62.0 });
+        assert_eq!(p, Point { x: 868.0, y: 62.0 });
     }
 
     #[test]
@@ -447,7 +446,7 @@ mod tests {
             y: 300.0,
         };
         let p = position(Kind::Overview, Some(edge), &[LAPTOP]);
-        assert_eq!(p, Point { x: 532.0, y: 300.0 });
+        assert_eq!(p, Point { x: 892.0, y: 300.0 });
     }
 
     #[test]
