@@ -99,10 +99,11 @@ export function judge(job: Automation, nowMs: number): Verdict {
   }
   if (failure) return verdict("failed", capitalized(failure), lateNote);
   if (late) return verdict("late", lateNote, launchdNote);
-  // A monthly job after a restart of the Mac: nothing is wrong with it.
-  if (loaded?.runs === 0 && !exit) return verdict("notRun", "Not since you logged in");
 
   const inTime = success !== null && limit !== null;
+  // A monthly job after a restart of the Mac: nothing is wrong with it.
+  if (loaded?.runs === 0 && !exit && !inTime) return verdict("notRun", "Not since you logged in");
+
   const cleanExit = exit !== null && (success !== null || !hasSuccessFile);
   if (inTime || cleanExit) return verdict("ok", launchdNote);
 

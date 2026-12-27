@@ -101,12 +101,12 @@ describe("a job that has not run since login", () => {
     expect(verdict({ launchd: NOT_SINCE_LOGIN })).toEqual(calm);
     expect(verdict({ launchd: NOT_SINCE_LOGIN, lastSuccess: null, maxAgeHours: 800 })).toEqual(calm);
     expect(verdict({ launchd: NOT_SINCE_LOGIN, lastSuccess: hoursAgo(700) })).toEqual(calm);
-    expect(
-      verdict({ launchd: NOT_SINCE_LOGIN, lastSuccess: hoursAgo(700), maxAgeHours: 800 }),
-    ).toEqual(calm);
   });
 
-  it("is late only when its success file is too old", () => {
+  it("is OK while the success before the login is recent enough, then late", () => {
+    expect(
+      verdict({ launchd: NOT_SINCE_LOGIN, lastSuccess: hoursAgo(700), maxAgeHours: 800 }),
+    ).toEqual(["ok", null]);
     expect(
       verdict({ launchd: NOT_SINCE_LOGIN, lastSuccess: hoursAgo(801), maxAgeHours: 800 }),
     ).toEqual(["late", "No success in the last 800 hours"]);

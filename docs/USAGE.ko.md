@@ -157,7 +157,7 @@ Dev Cockpit은 AI 서비스에 직접 묻지 않습니다. 사용자가 준비�
 | **Running** | launchd가 지금 실행 중. 바로 전 실행이 실패했다면 함께 알려 줌 |
 | **Failed** | 마지막 실행이 0이 아닌 종료 코드나 시그널로 끝남 |
 | **Late** | 마지막 성공이 `maxAgeHours`보다 오래됨 |
-| **Not run yet** | 로그인한 뒤로 launchd가 아직 실행하지 않음. 재시동한 뒤의 월간 작업 같은 경우 |
+| **Not run yet** | 로그인한 뒤로 launchd가 아직 실행하지 않았고 `maxAgeHours` 안의 성공 기록도 없음. 재시동한 뒤의 월간 작업 같은 경우 |
 | **OK** | 마지막 성공이 `maxAgeHours` 안이거나 마지막 실행의 종료 코드가 0. `successFile`을 적었다면 그 파일이 있어야 함 |
 | **Unknown** | 위의 어느 것도 알 수 없음. 이유를 줄에 적음(예: **Not loaded in launchd**) |
 

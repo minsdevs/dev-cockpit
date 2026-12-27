@@ -157,7 +157,7 @@ The first state that fits is shown:
 | **Running** | launchd is running it now. A failure of the run before is mentioned |
 | **Failed** | The last run ended with an exit code other than 0, or by a signal |
 | **Late** | The last success is older than `maxAgeHours` |
-| **Not run yet** | launchd has not started it since you logged in, as with a monthly job after a restart |
+| **Not run yet** | launchd has not started it since you logged in, as with a monthly job after a restart, and no success within `maxAgeHours` is known |
 | **OK** | The last success is within `maxAgeHours`, or the last run ended with exit code 0. With a `successFile`, that file must exist |
 | **Unknown** | None of the above can be told. The row says why, for example **Not loaded in launchd** |
 
