@@ -39,7 +39,7 @@ unsigned 개발자용 배포로만 사용하세요. [SIGNING.md](SIGNING.md)를 
 ### 소스에서 빌드
 
 ```bash
-git clone https://github.com/Min0504/dev-cockpit.git
+git clone https://github.com/minsdevs/dev-cockpit.git
 cd dev-cockpit
 npm install
 npm run tauri build
@@ -55,25 +55,120 @@ src-tauri/target/release/bundle/macos/Dev Cockpit.app
 
 ## 2. 열기와 이동
 
-실행 후 메뉴바 게이지 아이콘이나 `⌃⌥D`를 사용합니다.
+실행 후 메뉴바 게이지 아이콘을 사용합니다.
 
 | 키/동작 | 결과 |
 | --- | --- |
-| `⌃⌥D` | 전역 패널 토글 |
+| 메뉴바 게이지 아이콘 클릭 | 패널 표시/숨기기 |
+| 메뉴바 게이지 아이콘 오른쪽 클릭 | Tray 메뉴 열기 |
 | `/` 또는 `⌘F` | 검색 포커스 |
 | `Esc` | 현재 sheet 닫기 → 검색 지우기 → 패널 숨기기 |
 | Pin | 포커스를 잃어도 패널 유지 |
-| Tray → Pause Monitoring | 주기 스캔 중지 |
-| Tray → Rescan Now | 즉시 스캔과 프로젝트 재발견 |
+| 패널 → Pause 또는 Tray → Pause Monitoring | 주기 스캔 중지 |
+| 패널 → Refresh 또는 Tray → Rescan Now | 즉시 스캔과 프로젝트 재발견 |
+| Tray → Desktop Widgets | 바탕화면 위젯을 하나씩 표시/숨기기 |
 
-패널은 활성/유휴 프로젝트, 귀속되지 않은 개발 프로세스, 연결되지 않은 컨테이너, 선택적으로 일반 listener를 묶어 표시합니다. 포트 충돌은 별도로 표시합니다.
+패널은 **Running**, **Running outside a project**, 연결되지 않은 컨테이너, **Not running**, **Other open ports**, **No remote repository**로 묶어 표시합니다. 한 포트를 두 프로세스가 쓰면 맨 위에 알립니다.
+
+초록 점은 프로세스나 컨테이너가 실행 중이라는 뜻입니다. 검사에서 문제가 나왔을 때만 노란색이나 빨간색으로 바뀌고 이유를 글자로 보여 줍니다. health를 실제로 검사했는지는 행을 펼치면 나옵니다.
+
+### 바탕화면 위젯
+
+여섯 가지가 있고 **Settings**나 **Tray → Desktop Widgets**에서 하나씩 켭니다. 모든 앱 뒤, 모든 Space의 바탕화면에 고정되며 포커스를 가져가지 않습니다. 제목을 끌면 옮길 수 있고 위치는 저장됩니다.
+
+#### Open now
+
+- 개수 제한 없이 모두 보여 줍니다. 실행 중인 것(문제 있는 것부터)과 그 밖에 열린 포트(프로그램별)입니다. 화면보다 길면 스크롤됩니다.
+- **Settings → Other open ports**를 끄면 위젯에서도 그 칸이 사라집니다.
+- **Recent files**는 홈 폴더에서 최근에 바뀐 문서(PDF·Word·한글·PowerPoint·Excel·iWork) 12개입니다. 한 폴더에서는 3개까지만 나옵니다. 누르거나 **Open**을 누르면 열리고, **Show in Finder**는 폴더에서 그 파일을 선택해 보여 줍니다. 이름은 Spotlight에서 받고 내용은 읽지 않습니다.
+- 위젯이나 **Open panel**을 클릭하면 패널이 열립니다. **Open**은 프로젝트의 웹 주소를 엽니다.
+
+#### AI limits
+
+AI 요금제마다 기간별로 얼마나 썼는지, 언제 초기화되는지 보여 줍니다. 막대는 70%부터 노란색, 90%부터 빨간색입니다. 최신이 아닌 값은 흐려지고 언제 값인지 글자로 나옵니다. 칸에 마우스를 올리면 정확한 초기화 시각이 나옵니다.
+
+Dev Cockpit은 AI 서비스에 직접 묻지 않습니다. 사용자가 준비한 명령 `~/.local/bin/ai-limits --widget`을 2분마다 실행합니다(모니터링을 멈춘 동안은 제외). **Refresh**는 `--refresh`를 덧붙입니다. 명령은 다음을 출력합니다.
+
+```json
+{"services": [{"name": "Codex", "plan": "team", "icon": "data:image/png;base64,…",
+  "updatedAt": 1798295454, "failed": false,
+  "limits": [{"group": "", "minutes": 300, "usedPercent": 48, "resetsAt": 1798313454}]}]}
+```
+
+`name`, `limits`, `usedPercent`만 필수입니다. 시각은 1970년부터의 초, `minutes`는 기간의 길이, `group`은 모델별로 따로 세는 서비스의 모델 이름입니다. 마지막 조회가 실패해 옛 값을 낼 때는 `failed`를 켭니다.
+
+#### AI sessions
+
+이 Mac의 Claude Code와 Codex 세션 가운데 무엇이 나를 기다리는지, 실패했는지, 얼마나 오래 작업 중인지, 끝났는지 보여 줍니다. 두 도구가 `~/.claude`와 `~/.codex`에 남기는 상태 파일만 읽고 대화 내용은 보여 주지 않습니다. Codex는 권한을 기다린다는 기록을 남기지 않아서 그런 세션은 작업 중으로 나오고, 한 시간 동안 소식이 없으면 기다리는 것으로 바뀝니다.
+
+#### Study와 To-do
+
+둘 다 스크립트나 AI 비서 같은 다른 도구가 쓴 목록을 보여 줍니다. Dev Cockpit은 그 파일을 읽기만 하고, 체크는 따로 `study-done.json`과 `todo-done.json`에 저장합니다. 목록을 언제 다시 써도 항목의 `id`가 같으면 체크가 남습니다.
+
+`~/Library/Application Support/com.min0504.devcockpit/study.json`에는 앞으로의 공부일을 적습니다. 지난 공부일 하루를 남겨 두면 그날 못 끝낸 단계도 알려 줍니다.
+
+```json
+{"syncedAt": 1798334288, "days": [{"date": "2027-01-04", "start": "14:00", "end": "18:00",
+  "title": "Networks", "notes": ["Exam at 20:00"], "links": [],
+  "steps": [{"id": "2027-01-04/textbook", "label": "Textbook", "text": "p.120–142",
+    "links": [{"label": "Chapter 7", "url": "https://example.com/7"}]}]}]}
+```
+
+`date`, `title`, `steps`와 단계의 `id`, `label`만 필수입니다. `syncedAt`은 1970년부터의 초이고, 오래되면 화면에 알려 줍니다.
+
+같은 폴더의 `todo.json`에는 직접 해야 하는 일을 적습니다.
+
+```json
+[{"id": "library-books", "title": "Return the library books", "due": "2027-01-15T18:00",
+  "detail": "Main building, first floor", "links": [{"label": "Map", "url": "https://example.com/map"}]}]
+```
+
+`id`와 `title`만 필수입니다. `due`는 현지 날짜이고 시각은 있을 때만 붙입니다.
+
+링크는 웹 주소나 앱으로 가는 링크(`myapp://…`)만 됩니다. 파일 링크는 거부하고, 지금 목록에 있는 링크만 엽니다.
+
+#### Automations
+
+백그라운드 작업이 돌았고 성공했는지 로그를 열지 않고 볼 수 있습니다. 목록은 같은 폴더의 `automations.json`에 직접 적고, 상태는 Dev Cockpit이 1분마다 확인합니다(모니터링을 멈춘 동안은 제외).
+
+```json
+[{"id": "backup", "title": "Nightly backup", "schedule": "Every day 02:00",
+  "launchdLabel": "com.example.backup", "successFile": "~/backups/last-success",
+  "logFile": "~/Library/Logs/backup.log", "maxAgeHours": 26},
+ {"id": "digest", "title": "Mail digest", "schedule": "Weekdays 08:30",
+  "successFile": "~/digest/latest.txt", "maxAgeHours": 80}]
+```
+
+| 항목 | 뜻 |
+| --- | --- |
+| `id` | 필수. 작업마다 다르게, 200자까지 |
+| `title`, `schedule` | 필수. 한 줄, 각각 120자와 80자까지. 일정은 보여 주기만 함 |
+| `launchdLabel` | 내 LaunchAgent의 이름. 영문자, 숫자, `.` `_` `-` |
+| `successFile` | 작업이 성공했을 때 쓰는 파일. 이 파일의 날짜를 마지막 성공으로 봄 |
+| `maxAgeHours` | 마지막 성공이 이 시간보다 오래되면 늦은 것으로 봄. 0보다 크고 8784까지. `successFile`이 있어야 함 |
+| `logFile` | **Open log** 버튼이 생기고, 기본 앱으로 파일을 엶 |
+
+경로는 `/`나 `~/`로 시작합니다. 목록은 작업 50개, 256 KB까지입니다. 이름이 다른 항목, 겹치는 `id` 같은 잘못은 짐작하지 않고 위젯에 알려 줍니다.
+
+위에서부터 처음 맞는 상태를 보여 줍니다.
+
+| 상태 | 조건 |
+| --- | --- |
+| **Running** | launchd가 지금 실행 중. 바로 전 실행이 실패했다면 함께 알려 줌 |
+| **Failed** | 마지막 실행이 0이 아닌 종료 코드나 시그널로 끝남 |
+| **Late** | 마지막 성공이 `maxAgeHours`보다 오래됨 |
+| **Not run yet** | 로그인한 뒤로 launchd가 아직 실행하지 않았고 `maxAgeHours` 안의 성공 기록도 없음. 재시동한 뒤의 월간 작업 같은 경우 |
+| **OK** | 마지막 성공이 `maxAgeHours` 안이거나 마지막 실행의 종료 코드가 0. `successFile`을 적었다면 그 파일이 있어야 함 |
+| **Unknown** | 위의 어느 것도 알 수 없음. 이유를 줄에 적음(예: **Not loaded in launchd**) |
+
+실패한 작업과 늦은 작업이 맨 위에 옵니다. 다른 앱이 예약해 돌리는 작업은 `launchdLabel` 없이 `successFile`만으로 판단합니다. `maxAgeHours`를 적지 않으면 **Unknown**으로 남습니다. 이 파일들의 내용은 읽지 않으며, 환경 변수처럼 launchd가 함께 알려 주는 다른 정보는 저장하거나 보여 주지 않습니다.
 
 ## 3. 서비스와 귀속 안전성
 
-서비스 행에는 framework/runtime, PID, 포트, CPU, 메모리, uptime, health와 귀속 근거가 표시됩니다.
+서비스 행에는 이름, 포트, CPU, 메모리, uptime과 **Open** / **Stop** / **Start** 버튼이 표시됩니다. 행을 펼치면 로그, 재시작, 명령, PID, health와 귀속 근거가 나옵니다.
 
 - **Start:** 서비스 cwd에서 발견된 시작 명령 또는 명시적 프로젝트 override를 실행합니다.
-- **Stop:** SIGTERM, `⌥`-클릭은 SIGKILL을 요청합니다. managed process group은 함께 중지합니다.
+- **Stop:** SIGTERM을 보냅니다. 펼친 행의 **Force kill**은 SIGKILL을 보냅니다. managed process group은 함께 중지합니다.
 - **Restart:** 시작 명령을 아는 경우 중지 후 다시 시작합니다.
 - **저신뢰 귀속:** PID, 전체 명령, cwd, 부모 정보를 보여 주고 승인을 요청합니다. 시스템·무관 프로세스를 자동으로 안전한 대상으로 간주하지 않습니다.
 - **Health:** 안전한 기본값은 TCP입니다. 확인된 HTTP 서비스나 서비스별 명시 설정에만 HTTP를 사용합니다. method/path/status/interval을 설정할 수 있고 원격 health URL은 거부합니다.

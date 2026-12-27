@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { LaunchTarget, ProjectView, Service } from "../types";
-import { relTime, tildify } from "../utils";
+import { gitChanges, relTime, tildify } from "../utils";
 import { ContainerRow, type ContainerCallbacks } from "./ContainerRow";
 import { ServiceRow, type ServiceCallbacks } from "./ServiceRow";
-import { IconBranch, IconCode, IconFolder, IconGlobe, IconMore, IconTerminal } from "../icons";
+import { IconBranch, IconMore } from "../icons";
 import { ipc } from "../ipc";
 
 export interface ProjectCallbacks extends ServiceCallbacks, ContainerCallbacks {
@@ -25,10 +25,7 @@ export function ProjectCard({ project: p, now, cb }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [editingCmd, setEditingCmd] = useState<Service | null>(null);
-  const [toolConfirm, setToolConfirm] = useState<{
-    tool: "dev-finder" | "code-intelligence";
-    path: string;
-  } | null>(null);
+  const [toolConfirm, setToolConfirm] = useState(false);
   const [toolResult, setToolResult] = useState<{ success: boolean; detail: string } | null>(null);
   const [launchTargets, setLaunchTargets] = useState<LaunchTarget[] | null>(null);
   const [launchBusy, setLaunchBusy] = useState(false);
@@ -46,6 +43,7 @@ export function ProjectCard({ project: p, now, cb }: Props) {
   }, [menuOpen]);
 
   const git = p.git;
+  const changes = gitChanges(git);
   const cbWithEdit: ServiceCallbacks = { ...cb, onEditCommand: (svc) => setEditingCmd(svc) };
 
 
@@ -78,7 +76,7 @@ export function ProjectCard({ project: p, now, cb }: Props) {
     }
   };
   return (
-    <div className={`card${p.active ? "" : " idle"}`} style={{ position: "relative" }}>
+    <div className="card">
       <div className="card-head">
         <span className="proj-name" title={tildify(p.path)}>
           {p.name}
@@ -91,45 +89,18 @@ export function ProjectCard({ project: p, now, cb }: Props) {
           ))}
         </span>
         <span className="head-actions">
-          {p.hasCompose && (
-            <button
-              className="text-btn"
-              title={p.composeRunning ? "docker compose down" : "docker compose up -d"}
-              onClick={() => cb.onCompose(p.path, p.composeRunning ? "down" : "up")}
-            >
-              {p.composeRunning ? "compose ↓" : "compose ↑"}
-            </button>
-          )}
-          <button
-            className="text-btn launch-btn"
-            title="Open the validated representative app"
-            disabled={launchBusy}
-            onClick={() => void openRepresentative()}
-          >
-            <IconGlobe size={11} /> App
+          <button className="text-btn" onClick={() => cb.onOpenPath(p.path, "editor")}>
+            Editor
+          </button>
+          <button className="text-btn" onClick={() => cb.onOpenPath(p.path, "terminal")}>
+            Terminal
           </button>
           <button
             className="icon-btn"
-            title="Open in editor"
-            onClick={() => cb.onOpenPath(p.path, "editor")}
+            title="More actions"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen(!menuOpen)}
           >
-            <IconCode />
-          </button>
-          <button
-            className="icon-btn"
-            title="Open in terminal"
-            onClick={() => cb.onOpenPath(p.path, "terminal")}
-          >
-            <IconTerminal />
-          </button>
-          <button
-            className="icon-btn"
-            title="Reveal in Finder"
-            onClick={() => cb.onOpenPath(p.path, "finder")}
-          >
-            <IconFolder />
-          </button>
-          <button className="icon-btn" title="More" onClick={() => setMenuOpen(!menuOpen)}>
             <IconMore />
           </button>
         </span>
@@ -138,17 +109,26 @@ export function ProjectCard({ project: p, now, cb }: Props) {
       {menuOpen && (
         <div className="menu" ref={menuRef}>
           <button
+            disabled={launchBusy}
             onClick={() => {
               setMenuOpen(false);
-              setToolConfirm({ tool: "dev-finder", path: p.path });
+              void openRepresentative();
             }}
           >
-            Search in dev-finder…
+            Open app
           </button>
           <button
             onClick={() => {
               setMenuOpen(false);
-              setToolConfirm({ tool: "code-intelligence", path: p.path });
+              cb.onOpenPath(p.path, "finder");
+            }}
+          >
+            Show in Finder
+          </button>
+          <button
+            onClick={() => {
+              setMenuOpen(false);
+              setToolConfirm(true);
             }}
           >
             Analyze in Code Intelligence…
@@ -215,39 +195,14 @@ export function ProjectCard({ project: p, now, cb }: Props) {
       )}
 
       {toolConfirm && (
-        <ToolConfirmDialog
-          tool={toolConfirm.tool}
-          path={toolConfirm.path}
-          onCancel={() => setToolConfirm(null)}
+        <CodeIntelligenceConfirm
+          path={p.path}
+          onCancel={() => setToolConfirm(false)}
           onConfirm={async () => {
-            const { tool, path } = toolConfirm;
-            setToolConfirm(null);
+            setToolConfirm(false);
             try {
-              const result =
-                tool === "dev-finder"
-                  ? await ipc.launchDevFinder(path)
-                  : await ipc.openCodeIntelligence(path);
-              if (!result.success) {
-                setToolResult({ success: false, detail: result.detail });
-              } else {
-                setToolResult({ success: true, detail: result.detail });
-              }
-            } catch (e) {
-              setToolResult({ success: false, detail: String(e) });
-            }
-          }}
-          onCopy={async () => {
-            const { path } = toolConfirm;
-            setToolConfirm(null);
-            try {
-              const result = await ipc.getDevFinderCommand(path);
-              if (result.value) {
-                await navigator.clipboard.writeText(result.value);
-                setToolResult({
-                  success: true,
-                  detail: "Command copied to clipboard",
-                });
-              }
+              const { success, detail } = await ipc.openCodeIntelligence(p.path);
+              setToolResult({ success, detail });
             } catch (e) {
               setToolResult({ success: false, detail: String(e) });
             }
@@ -270,13 +225,8 @@ export function ProjectCard({ project: p, now, cb }: Props) {
             <IconBranch size={10} />
             {git.branch}
           </span>
-          {git.dirtyCount > 0 && (
-            <span className="dirty" title={`${git.dirtyCount} changed files`}>
-              ±{git.dirtyCount}
-            </span>
-          )}
-          {git.ahead > 0 && <span title="commits ahead of upstream">↑{git.ahead}</span>}
-          {git.behind > 0 && <span title="commits behind upstream">↓{git.behind}</span>}
+          {changes.length > 0 && <span className="dirty">{changes.join(" · ")}</span>}
+          {git.remoteConfigured === false && <span className="no-remote">No remote</span>}
           {git.lastCommit && (
             <span
               className="commit"
@@ -313,7 +263,7 @@ export function ProjectCard({ project: p, now, cb }: Props) {
         />
       )}
 
-      {(p.services.length > 0 || p.containers.length > 0) && (
+      {(p.services.length > 0 || p.containers.length > 0 || p.hasCompose) && (
         <div className="rows">
           {p.services.map((s) => (
             <ServiceRow key={s.id} svc={s} now={now} cb={cbWithEdit} />
@@ -321,6 +271,26 @@ export function ProjectCard({ project: p, now, cb }: Props) {
           {p.containers.map((c) => (
             <ContainerRow key={c.id} c={c} cb={cb} />
           ))}
+          {p.hasCompose && (
+            <div className="svc-row">
+              <span className="monogram" style={{ "--fw": "#2496ed" } as CSSProperties}>
+                DC
+              </span>
+              <span className="svc-text">
+                <span className="svc-name">Docker Compose</span>
+                <span className="svc-meta">
+                  {p.composeRunning ? "All containers of this project" : "Containers are not running"}
+                </span>
+              </span>
+              <button
+                className={`btn${p.composeRunning ? " danger" : ""}`}
+                title={p.composeRunning ? "docker compose down" : "docker compose up -d"}
+                onClick={() => cb.onCompose(p.path, p.composeRunning ? "down" : "up")}
+              >
+                {p.composeRunning ? "Stop all" : "Start all"}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -364,41 +334,28 @@ function InlineEdit({
   );
 }
 
-function ToolConfirmDialog({
-  tool,
+function CodeIntelligenceConfirm({
   path,
   onCancel,
   onConfirm,
-  onCopy,
 }: {
-  tool: "dev-finder" | "code-intelligence";
   path: string;
   onCancel: () => void;
   onConfirm: () => void;
-  onCopy: () => void;
 }) {
-  const label = tool === "dev-finder" ? "dev-finder" : "Code Intelligence";
-  const description =
-    tool === "dev-finder"
-      ? "Open an interactive search session in your terminal scoped to this project."
-      : "Open this project in Code Intelligence for analysis (browser).";
-
   return (
     <div className="tool-confirm">
-      <div className="tool-confirm-title">Open in {label}</div>
-      <div className="tool-confirm-desc">{description}</div>
+      <div className="tool-confirm-title">Open in Code Intelligence</div>
+      <div className="tool-confirm-desc">
+        Open this project in Code Intelligence for analysis (browser).
+      </div>
       <div className="tool-confirm-path" title={path}>
         <strong>Path:</strong> <code>{path}</code>
       </div>
       <div className="tool-confirm-actions">
         <button className="text-btn primary" onClick={onConfirm}>
-          {tool === "dev-finder" ? "Launch in Terminal" : "Open in Browser"}
+          Open in Browser
         </button>
-        {tool === "dev-finder" && (
-          <button className="text-btn" onClick={onCopy}>
-            Copy Command
-          </button>
-        )}
         <button className="text-btn" onClick={onCancel}>
           Cancel
         </button>

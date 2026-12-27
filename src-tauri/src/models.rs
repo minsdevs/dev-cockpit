@@ -178,6 +178,8 @@ pub struct GitInfo {
     pub dirty_count: u32,
     pub ahead: i32,
     pub behind: i32,
+    /// Whether Git lists any remotes, independent of the current branch's upstream.
+    pub remote_configured: Option<bool>,
     pub last_commit: Option<CommitInfo>,
 }
 
@@ -321,6 +323,18 @@ pub struct AppConfig {
     pub hidden_projects: Vec<String>,
     pub project_overrides: BTreeMap<String, ProjectOverride>,
     pub pinned: bool,
+    /// Show the small status window on the desktop.
+    pub desktop_widget: bool,
+    /// Show how much of each AI plan is used on the desktop.
+    pub limits_widget: bool,
+    /// Show today's study plan on the desktop.
+    pub study_widget: bool,
+    /// Show the state of AI coding sessions on the desktop.
+    pub agents_widget: bool,
+    /// Show the to-do list on the desktop.
+    pub todo_widget: bool,
+    /// Show whether background jobs ran and succeeded on the desktop.
+    pub automations_widget: bool,
     /// "stable" | "beta"
     pub update_channel: String,
     pub check_updates: bool,
@@ -345,6 +359,12 @@ impl Default for AppConfig {
             hidden_projects: Vec::new(),
             project_overrides: BTreeMap::new(),
             pinned: false,
+            desktop_widget: false,
+            limits_widget: false,
+            study_widget: false,
+            agents_widget: false,
+            todo_widget: false,
+            automations_widget: false,
             update_channel: "stable".into(),
             check_updates: true,
         }

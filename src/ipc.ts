@@ -1,8 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { AgentSession } from "./agents";
+import type { Automations } from "./automations";
+import type { StudyPlan } from "./study";
+import type { TodoItem } from "./todo";
 import type {
-  AppConfig, DiagnosticBundle, ExportResult, ImportPreview, LaunchResult, LaunchTarget,
-  LogLine, LogsPayload, PreflightPlan, Preset, PresetProgress, RecoveryRecord, Snapshot,
+  AiLimits, AppConfig, DiagnosticBundle, ExportResult, ImportPreview, LaunchResult, LaunchTarget,
+  LogLine, LogsPayload, PreflightPlan, Preset, PresetProgress, RecentFile, RecoveryRecord, Snapshot,
   TimelineEvent, ToolLaunchResult, UpdateInfo,
 } from "./types";
 
@@ -16,8 +20,12 @@ export const ipc = {
     invoke<void>("stop_service", { pid, force, confirmed: confirmed ?? false }),
   startService: (projectPath: string, serviceName: string) =>
     invoke<string>("start_service", { projectPath, serviceName }),
-  restartService: (pid: number | null, projectPath: string | null, serviceName: string) =>
-    invoke<void>("restart_service", { pid, projectPath, serviceName }),
+  restartService: (
+    pid: number | null,
+    projectPath: string | null,
+    serviceName: string,
+    confirmed?: boolean,
+  ) => invoke<void>("restart_service", { pid, projectPath, serviceName, confirmed }),
   dockerAction: (id: string, action: string) =>
     invoke<void>("docker_action", { id, action }),
   composeAction: (projectPath: string, action: string) =>
@@ -34,6 +42,27 @@ export const ipc = {
   setPaused: (paused: boolean) => invoke<void>("set_paused", { paused }),
   isPaused: () => invoke<boolean>("is_paused"),
   hidePanel: () => invoke<void>("hide_panel"),
+  openPanel: () => invoke<void>("open_panel"),
+  resizeWidget: (height: number) => invoke<void>("resize_widget", { height }),
+  /** Null when the ai-limits command is not installed. */
+  getAiLimits: (fresh: boolean) => invoke<AiLimits | null>("get_ai_limits", { fresh }),
+  /** Null when no plan was written yet. */
+  getStudyPlan: () => invoke<StudyPlan | null>("get_study_plan"),
+  setStudyDone: (id: string, done: boolean) => invoke<void>("set_study_done", { id, done }),
+  openStudyLink: (url: string) => invoke<void>("open_study_link", { url }),
+  getAgentSessions: () => invoke<AgentSession[]>("get_agent_sessions"),
+  openAgentSession: (id: string) => invoke<void>("open_agent_session", { id }),
+  /** Null when no list was written yet. */
+  getTodos: () => invoke<TodoItem[] | null>("get_todos"),
+  setTodoDone: (id: string, done: boolean) => invoke<void>("set_todo_done", { id, done }),
+  openTodoLink: (url: string) => invoke<void>("open_todo_link", { url }),
+  /** Null when no list was written yet. */
+  getAutomations: () => invoke<Automations | null>("get_automations"),
+  openAutomationLog: (id: string) => invoke<void>("open_automation_log", { id }),
+  getRecentFiles: () => invoke<RecentFile[]>("get_recent_files"),
+  openRecentFile: (path: string) => invoke<void>("open_recent_file", { path }),
+  /** Show the file selected in its Finder window. */
+  revealRecentFile: (path: string) => invoke<void>("reveal_recent_file", { path }),
   quitApp: () => invoke<void>("quit_app"),
   // Presets
   runPreset: (projectPath: string, presetId: string) =>
@@ -68,17 +97,18 @@ export const ipc = {
     invoke<AppConfig>("apply_settings_import", { json, selected }),
   // Updater
   checkForUpdate: () => invoke<UpdateInfo | null>("check_for_update"),
+  getInstallRecovery: () => invoke<string>("get_install_recovery"),
   // External tools
-  launchDevFinder: (projectPath: string) =>
-    invoke<ToolLaunchResult>("launch_dev_finder", { projectPath }),
-  getDevFinderCommand: (projectPath: string) =>
-    invoke<ToolLaunchResult>("get_dev_finder_command", { projectPath }),
   openCodeIntelligence: (projectPath: string, baseUrl?: string) =>
     invoke<ToolLaunchResult>("open_code_intelligence", { projectPath, baseUrl }),
 };
 
 export function onSnapshot(cb: (s: Snapshot) => void): Promise<UnlistenFn> {
   return listen<Snapshot>("snapshot", (e) => cb(e.payload));
+}
+
+export function onConfig(cb: (config: AppConfig) => void): Promise<UnlistenFn> {
+  return listen<AppConfig>("config", (e) => cb(e.payload));
 }
 
 export function onToast(cb: (msg: string) => void): Promise<UnlistenFn> {

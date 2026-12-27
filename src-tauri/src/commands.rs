@@ -1,10 +1,16 @@
 //! Tauri command handlers — thin, validated wrappers over state & control.
 
 use serde::Serialize;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
+use crate::agents::AgentSession;
+use crate::ai_limits::AiLimits;
+use crate::automations::Automations;
 use crate::models::{AppConfig, LogLine, LogSessionInfo, Snapshot};
+use crate::recent_files::{RecentFile, RecentFiles};
 use crate::state::AppState;
+use crate::study::StudyPlan;
+use crate::todo::TodoItem;
 use crate::{config, control};
 
 #[tauri::command]
@@ -31,7 +37,11 @@ pub fn get_config(state: State<'_, AppState>) -> AppConfig {
 }
 
 #[tauri::command]
-pub fn set_config(state: State<'_, AppState>, mut config: AppConfig) -> Result<AppConfig, String> {
+pub fn set_config(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    mut config: AppConfig,
+) -> Result<AppConfig, String> {
     config.sanitize();
     let roots_changed = {
         let mut guard = state.config.lock().expect("config lock");
@@ -45,7 +55,26 @@ pub fn set_config(state: State<'_, AppState>, mut config: AppConfig) -> Result<A
     } else {
         state.request_scan();
     }
+    publish_config(&app, &config);
     Ok(config)
+}
+
+/// Make a stored config take effect everywhere. The panel saves its whole
+/// copy, so a copy that misses a change made elsewhere would undo it.
+fn publish_config(app: &AppHandle, config: &AppConfig) {
+    let _ = app.emit("config", config);
+    crate::widget::sync(app, config);
+}
+
+pub fn toggle_widget(app: &AppHandle, kind: crate::widget::Kind) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let config = {
+        let mut guard = state.config.lock().expect("config lock");
+        kind.toggle(&mut guard);
+        guard.clone()
+    };
+    publish_config(app, &config);
+    config::save(&config)
 }
 
 #[tauri::command]
@@ -73,8 +102,15 @@ pub fn restart_service(
     pid: Option<i32>,
     project_path: Option<String>,
     service_name: String,
+    confirmed: Option<bool>,
 ) -> Result<(), String> {
-    control::restart_service(&app, pid, project_path, service_name)
+    control::restart_service(
+        &app,
+        pid,
+        project_path,
+        service_name,
+        confirmed.unwrap_or(false),
+    )
 }
 
 #[tauri::command]
@@ -213,6 +249,90 @@ pub fn hide_panel(app: AppHandle) {
 }
 
 #[tauri::command]
+pub fn open_panel(app: AppHandle) {
+    crate::show_panel_at_tray(&app);
+}
+
+#[tauri::command]
+pub fn resize_widget(window: WebviewWindow, height: f64) -> Result<(), String> {
+    crate::widget::resize(&window, height)
+}
+
+#[tauri::command]
+pub async fn get_ai_limits(fresh: bool) -> Result<Option<AiLimits>, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::ai_limits::read(fresh))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command(async)]
+pub fn get_study_plan() -> Result<Option<StudyPlan>, String> {
+    crate::study::read()
+}
+
+#[tauri::command(async)]
+pub fn set_study_done(id: String, done: bool) -> Result<(), String> {
+    crate::study::set_done(&id, done)
+}
+
+#[tauri::command(async)]
+pub fn open_study_link(url: String) -> Result<(), String> {
+    crate::study::open(&url)
+}
+
+#[tauri::command(async)]
+pub fn get_agent_sessions() -> Vec<AgentSession> {
+    crate::agents::read()
+}
+
+#[tauri::command(async)]
+pub fn open_agent_session(id: String) -> Result<(), String> {
+    crate::agents::open(&id)
+}
+
+#[tauri::command(async)]
+pub fn get_todos() -> Result<Option<Vec<TodoItem>>, String> {
+    crate::todo::read()
+}
+
+#[tauri::command(async)]
+pub fn set_todo_done(id: String, done: bool) -> Result<(), String> {
+    crate::todo::set_done(&id, done)
+}
+
+#[tauri::command(async)]
+pub fn open_todo_link(url: String) -> Result<(), String> {
+    crate::todo::open(&url)
+}
+
+#[tauri::command]
+pub async fn get_automations() -> Result<Option<Automations>, String> {
+    tauri::async_runtime::spawn_blocking(crate::automations::read)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command(async)]
+pub fn open_automation_log(id: String) -> Result<(), String> {
+    crate::automations::open_log(&id)
+}
+
+#[tauri::command(async)]
+pub fn get_recent_files(files: State<'_, RecentFiles>) -> Result<Vec<RecentFile>, String> {
+    files.refresh()
+}
+
+#[tauri::command(async)]
+pub fn open_recent_file(files: State<'_, RecentFiles>, path: String) -> Result<(), String> {
+    files.open(&path)
+}
+
+#[tauri::command(async)]
+pub fn reveal_recent_file(files: State<'_, RecentFiles>, path: String) -> Result<(), String> {
+    files.reveal(&path)
+}
+
+#[tauri::command]
 pub fn quit_app(app: AppHandle) {
     let state = app.state::<AppState>();
     control::shutdown_managed(&state);
@@ -247,6 +367,7 @@ pub fn get_preset_progress(
 
 #[tauri::command]
 pub fn save_preset(
+    app: AppHandle,
     state: State<'_, AppState>,
     project_path: String,
     preset: crate::preset::Preset,
@@ -268,11 +389,13 @@ pub fn save_preset(
     }
     config.sanitize();
     *state.config.lock().expect("config lock") = config.clone();
+    publish_config(&app, &config);
     crate::config::save(&config)
 }
 
 #[tauri::command]
 pub fn delete_preset(
+    app: AppHandle,
     state: State<'_, AppState>,
     project_path: String,
     preset_id: String,
@@ -285,6 +408,7 @@ pub fn delete_preset(
         .presets
         .retain(|p| p.id != preset_id);
     *state.config.lock().expect("config lock") = config.clone();
+    publish_config(&app, &config);
     crate::config::save(&config)
 }
 
@@ -320,6 +444,7 @@ pub fn list_launch_targets(
 
 #[tauri::command]
 pub fn save_launch_target(
+    app: AppHandle,
     state: State<'_, AppState>,
     project_path: String,
     target_id: Option<String>,
@@ -353,6 +478,7 @@ pub fn save_launch_target(
     }
     config::save(&config_value)?;
     *state.config.lock().expect("config lock") = config_value.clone();
+    publish_config(&app, &config_value);
     Ok(config_value)
 }
 
@@ -417,6 +543,7 @@ pub fn preview_settings_import(
 
 #[tauri::command]
 pub fn apply_settings_import(
+    app: AppHandle,
     state: State<'_, AppState>,
     json: String,
     selected: Vec<String>,
@@ -429,6 +556,7 @@ pub fn apply_settings_import(
     )?;
     *state.config.lock().expect("config lock") = next.clone();
     state.request_discovery();
+    publish_config(&app, &next);
     Ok(next)
 }
 
@@ -444,26 +572,20 @@ pub async fn check_for_update(
     crate::updater::check_update(&config.update_channel).await
 }
 
+#[tauri::command]
+pub fn get_install_recovery(
+    state: State<'_, crate::update_recovery::RecoveryStatus>,
+) -> Result<String, String> {
+    state
+        .0
+        .lock()
+        .map(|status| status.clone())
+        .map_err(|_| "state_invalid".into())
+}
+
 // ---------------------------------------------------------------------------
 // external tools
 // ---------------------------------------------------------------------------
-
-/// Launch dev-finder in a terminal with `--project <path>`.
-/// The path is passed via argv, never interpolated into a shell string.
-#[tauri::command]
-pub fn launch_dev_finder(
-    state: State<'_, AppState>,
-    project_path: String,
-) -> crate::tools::ToolLaunchResult {
-    let cfg = state.config_clone();
-    crate::tools::launch_dev_finder(&project_path, &cfg.terminal_app)
-}
-
-/// Get the dev-finder command string for clipboard copy.
-#[tauri::command]
-pub fn get_dev_finder_command(project_path: String) -> crate::tools::ToolLaunchResult {
-    crate::tools::dev_finder_command(&project_path)
-}
 
 /// Open project in Code Intelligence via browser URL flow.
 #[tauri::command]

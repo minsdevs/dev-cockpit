@@ -106,7 +106,9 @@
 - production app bundle 생성: 성공, 그러나 Developer ID 서명/공증 artifact가 아님.
 - Loopback browser GET, preset process group, recovery identity와 backup 격리 smoke: 성공.
 
-이 숫자는 문서 수정 시점의 기록이며 production GUI, reboot와 정식 distribution 결과를 의미하지 않는다.
+2026-12-26 재실행: `cargo test` 108 passed(단위 102, 복구 6), `npm test` 60 passed, fmt·clippy·typecheck·build 성공. Production GUI는 확인하지 않았다.
+
+위 숫자는 각 시점의 기록이며 production GUI, reboot와 정식 distribution 결과를 의미하지 않는다.
 
 ## 현재 미검증·release blocker
 

@@ -40,15 +40,26 @@ Stack: Tauri v2, Rust 2021, React 19, strict TypeScript, and CSS. The root npm w
 | `preflight.rs` | Read-only plan and executable/cwd/port/Docker/Compose/health checks. |
 | `session.rs` | Atomic process identity ledger and conservative recovery. |
 | `launch.rs` | Validated loopback/Android Studio/Xcode launch targets. |
-| `timeline.rs` | Bounded structured timeline, disk rotation, local masking, diagnostics. |
+| `timeline.rs` | Bounded structured timeline, disk rotation and restore, diagnostics. |
+| `mask.rs` | Secret masking for logs, timeline and diagnostics. |
 | `backup.rs` | Versioned config export, preview validation, selective import, pre-import backup. |
-| `updater.rs` | Update fetch/version logic and currently fail-closed signature gate. |
-| `tools.rs` | Confirmed, escaped handoff to dev-finder and local Code Intelligence. |
+| `updater.rs` | Manifest v1 canonical payload, Ed25519 verification, trusted keys and channel/version checks. |
+| `update_recovery.rs` | Startup recovery of the Node installer journal, OS lock, bundle hash and conservative rollback. |
+| `tools.rs` | Confirmed handoff to a running, loopback-only Code Intelligence. |
+| `panel_place.rs` | Where the panel opens: under the menu-bar icon, always fully on a screen. |
+| `recent_files.rs` | Documents changed lately, from Spotlight; opens or shows in Finder only files it has listed. |
+| `tray_toggle.rs` | Whether a menu-bar click opens or closes the panel, fixed at the press. |
+| `ai_limits.rs` | Runs the user's `~/.local/bin/ai-limits --widget` and checks its JSON. No AI service is asked directly and no credentials are read. |
+| `checks.rs` | Lists written by other tools (`<name>.json`), the user's ticks (`<name>-done.json`), and opening a link the list offers. |
+| `study.rs`, `todo.rs` | The study plan and the to-do list, on top of `checks.rs`. |
+| `agents.rs` | State of Claude Code and Codex sessions, from the state files in `~/.claude` and `~/.codex`. No conversation is sent to the page. |
+| `automations.rs` | Checks the list `automations.json`, asks launchd about each job (`launchctl print`, only state, runs and last exit are kept) and reads the date of its success file. `src/automations.ts` decides the state. Opens only logs in the list; the page never gets a path. |
+| `widget.rs` | Desktop widget windows: level above the desktop icons, all Spaces, content height, saved positions (`<label>.json`). |
 | `notify.rs`, `state.rs`, `commands.rs`, `lib.rs` | Notifications, shared state, IPC wrappers, app/tray/plugin wiring. |
 
 ## Scheduling and snapshot flow
 
-Default cadences are ports/processes/health 3 s, Docker `ps` 5 s, Docker stats 15 s, Git 20 s, and discovery 10 min.
+Default cadences are ports/processes/health 3 s, Docker `ps` 5 s, Docker stats 15 s, Git 20 s, and discovery 10 min. While the panel is hidden, port/process/health polling slows to three times the configured interval (at most 15 s unless configured longer).
 
 1. Due collectors produce isolated data; a failure is recorded without stopping other sources.
 2. `link.rs` builds an immutable project-centric `Snapshot` and attribution confidence.
@@ -121,7 +132,7 @@ In addition to core snapshot/config/service/Docker/log/app commands, the RC expo
 - Launch: `list_launch_targets`, `save_launch_target`, `open_launch_target`, `open_launch_when_ready`.
 - Timeline: `get_project_timeline`, `create_diagnostic_bundle`.
 - Backup: `export_settings_backup`, `preview_settings_import`, `apply_settings_import`.
-- Tools/update: dev-finder, Code Intelligence, and `check_for_update`.
+- Tools/update: Code Intelligence and `check_for_update`, `get_install_recovery`.
 
 Events include snapshot/toast/pause/log/managed-exit and preset progress channels.
 
@@ -130,10 +141,10 @@ Events include snapshot/toast/pause/log/managed-exit and preset progress channel
 - Root `package.json`: private React/Tauri build workspace, version 1.0.1.
 - `installer/package.json`: publishable `@min0504/dev-cockpit`, version 1.0.1, exposing `install.js` as the npx binary.
 - Published npm installer: pinned unsigned v1.0.1 ZIP + SHA-256 + quarantine removal; only `--dir`/`--no-open`; replace-in-place with no rollback copy.
-- Checked-in RC installer source: adds legacy settings backup, previous-app rollback, and channel parsing, but is not the published 1.0.1 tarball and still points to v1.0.1.
+- RC installer 1.0.2: signed manifest v1 only; ZIP/tree hash verification, private staging, fsync/atomic journal, app renames and rollback. Settings and quarantine are untouched.
 - Release workflow: build → sign/notarize → ZIP/hash → manifest → pre-publish gates → GitHub Release.
 
-The workflow currently generates a placeholder manifest signature and the app contains a placeholder public key, so the pre-publish gate fails before release creation. The runtime verifier also fails closed even if a key merely has valid-looking formatting because real Ed25519 verification is not implemented.
+Rust and Node implement Ed25519 verification. The shared `installer/trusted-keys.json` is empty, so production updates/publishing remain blocked. Installer rerun and app startup verify the same journal to commit or roll back; ambiguous state/files are preserved and blocked. If interrupted between the two app renames, rerun the installer to restore the missing app path. See [SIGNING.md](SIGNING.md) for canonical bytes, migration and recovery limits.
 
 ## Security boundaries
 
@@ -146,4 +157,4 @@ The workflow currently generates a placeholder manifest signature and the app co
 
 ## Validation boundary
 
-Automated RC checks cover compilation, lint/tests, frontend type/build, process-group scenarios, identity recovery, loopback launch, preflight zero-start, masking, and backup validation. Full production GUI, installed-app relaunch, reboot, real signing/notarization, real Ed25519, and fresh-machine installation remain release blockers. Memory trends remain deferred.
+Automated RC checks cover compilation, lint/tests, frontend type/build, process-group scenarios, identity recovery, loopback launch, preflight zero-start, masking, and backup validation. Full production GUI, installed-app relaunch, reboot, real signing/notarization, production-key provisioning and fresh-machine installation remain release blockers. Ephemeral Ed25519, cross-runtime recovery, SIGKILL fault injection and update UI tests run in the existing suites. Memory trends remain deferred.

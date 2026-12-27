@@ -1,0 +1,187 @@
+/* ----------------------------------------------------------- to-do widget
+   What to do on the left, by when on the right. The color of a due date only
+   repeats what its words say. */
+
+.todo .widget-head {
+  align-items: baseline;
+  gap: 16px;
+}
+
+.todo h2 {
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+  color: var(--text-1);
+}
+
+.todo .todo-next {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.todo .todo-next b {
+  margin-right: 14px;
+  font-weight: 600;
+  color: var(--down);
+}
+
+.todo h3 {
+  padding: 12px 0 6px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text-3);
+}
+
+.todo ul {
+  list-style: none;
+}
+
+.todo li {
+  position: relative;
+  display: flex;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+}
+
+.todo input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  background: none;
+  border: 1.5px solid var(--text-3);
+  border-radius: 6px;
+}
+
+.todo li:hover input {
+  border-color: var(--accent);
+}
+
+.todo input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.todo input:checked::before {
+  content: "";
+  width: 6px;
+  height: 11px;
+  margin-top: -3px;
+  border: solid var(--text-2);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.todo .widget-name {
+  overflow: visible;
+  line-height: 22px;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.todo .widget-name::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.todo .widget-detail {
+  line-height: 19px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* Above the label that covers the row. No side padding: a link that wraps
+   starts where the text above it does. */
+.todo li .text-btn {
+  position: relative;
+  z-index: 1;
+  margin: -3px 12px -3px 0;
+  padding: 3px 0;
+  font-size: 13px;
+}
+
+.todo li .text-btn:hover {
+  background: none;
+  text-decoration: underline;
+}
+
+.todo .todo-detail:not(:empty) {
+  margin-right: 10px;
+}
+
+.todo .todo-failed {
+  color: var(--down);
+}
+
+.todo .todo-due {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  max-width: 40%;
+  text-align: right;
+}
+
+.todo .todo-due b {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.todo .todo-due.warn b {
+  color: var(--warn);
+}
+
+.todo .todo-due.down b {
+  color: var(--down);
+}
+
+.todo .done {
+  padding: 6px 0;
+}
+
+.todo .done .widget-name {
+  font-weight: 400;
+  color: var(--text-3);
+}
+
+.todo .done input {
+  border-color: var(--border-strong);
+}
+
+.todo .todo-fold {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  padding: 9px 0 0;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.todo .todo-fold-action {
+  color: var(--accent);
+}
+
+.todo .todo-fold + ul {
+  margin-top: 9px;
+}
+
+.todo > :last-child li:last-child {
+  padding-bottom: 0;
+}
+
+.todo .todo-note {
+  padding: 6px 0 4px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text-2);
+}

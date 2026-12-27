@@ -86,7 +86,6 @@ pub struct DiscoveryResult {
 pub fn discover(roots: &[String]) -> DiscoveryResult {
     let mut result = DiscoveryResult::default();
     let mut seen: HashSet<String> = HashSet::new();
-    let mut visited = 0usize;
 
     for root in roots {
         let root_path = PathBuf::from(shellexpand_home(root));
@@ -101,15 +100,18 @@ pub fn discover(roots: &[String]) -> DiscoveryResult {
             continue;
         }
 
+        // Every root gets its own budget, so one huge tree cannot hide the
+        // projects of the roots after it.
+        let mut visited = 0usize;
         let mut queue: VecDeque<(PathBuf, usize)> = VecDeque::new();
         queue.push_back((canon_root, 0));
 
         while let Some((dir, depth)) = queue.pop_front() {
             visited += 1;
             if visited > MAX_DIRS {
-                result
-                    .errors
-                    .push("project scan truncated (too many directories)".into());
+                result.errors.push(format!(
+                    "project scan truncated (too many directories): {root}"
+                ));
                 break;
             }
             if is_project_dir(&dir) {

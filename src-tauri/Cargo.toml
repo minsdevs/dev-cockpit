@@ -2,7 +2,7 @@
 name = "dev-cockpit"
 version = "1.0.1"
 description = "Always-visible macOS development environment dashboard"
-authors = ["Min0504"]
+authors = ["minsdevs"]
 edition = "2021"
 license = "MIT"
 
@@ -14,20 +14,34 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["macos-private-api", "tray-icon", "image-png"] }
+# 2.12부터 macOS 27에서 상단바 왼쪽 클릭이 메뉴 대신 앱으로 전달된다 (tray-icon 0.25.1).
+tauri = { version = "2.12", features = ["macos-private-api", "tray-icon", "image-png"] }
 tauri-plugin-notification = "2"
 tauri-plugin-autostart = "2"
-tauri-plugin-global-shortcut = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_yaml = "0.9"
+regex = "1"
 toml = "0.8"
 sysinfo = "0.33"
 libc = "0.2"
-tokio = { version = "1", features = ["time", "sync", "rt", "macros", "process"] }
+tokio = { version = "1", features = ["time", "sync", "rt", "macros", "process", "io-util"] }
 tauri-plugin-single-instance = "2"
+base64 = "0.22"
+ed25519-dalek = "2.2"
+sha2 = "0.10"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSWindow"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["CGWindowLevel"] }
+
+[dev-dependencies]
+rand_core = { version = "0.6", features = ["getrandom"] }
+tempfile = "3"
 
 [profile.release]
 lto = true
 codegen-units = 1
-strip = true
+# rustc 1.97의 strip이 만든 파일을 macOS 27의 dyld가 거부한다
+# ("mis-aligned LINKEDIT string pool"). 매크로 라이브러리도 못 열려 빌드가 멈춘다.
+strip = false

@@ -40,15 +40,26 @@ Tauri v2, Rust 2021, React 19, strict TypeScript와 CSS를 사용합니다. 루�
 | `preflight.rs` | 읽기 전용 plan과 executable/cwd/port/Docker/Compose/health 검사. |
 | `session.rs` | atomic process identity 원장과 보수적 복구. |
 | `launch.rs` | 검증된 loopback/Android Studio/Xcode 실행 대상. |
-| `timeline.rs` | 상한 structured timeline, disk rotation, local masking, diagnostics. |
+| `timeline.rs` | 상한 structured timeline, disk rotation·복원, diagnostics. |
+| `mask.rs` | log·timeline·diagnostics의 비밀값 마스킹. |
 | `backup.rs` | version config export, preview 검증, 선택 import, 이전 backup. |
-| `updater.rs` | update fetch/version logic과 현재 fail-closed signature gate. |
-| `tools.rs` | 확인·escape 후 dev-finder와 local Code Intelligence로 전달. |
+| `updater.rs` | Manifest v1 canonical payload, Ed25519 검증, 신뢰키 및 채널/version 검사. |
+| `update_recovery.rs` | Node installer journal의 시작 시 복구, OS lock, bundle hash 및 보수적 rollback. |
+| `tools.rs` | 확인 후 실행 중인 loopback Code Intelligence로 전달. |
+| `panel_place.rs` | 패널을 여는 자리: 메뉴바 아이콘 아래, 항상 화면 안. |
+| `recent_files.rs` | Spotlight로 찾은 최근 문서. 목록에 내놓은 파일만 열거나 Finder에서 보여 준다. |
+| `tray_toggle.rs` | 메뉴바 클릭이 패널을 열지 닫을지를 누른 순간의 상태로 결정. |
+| `ai_limits.rs` | 사용자의 `~/.local/bin/ai-limits --widget`을 실행하고 JSON을 검사합니다. AI 서비스에 직접 묻지 않고 인증 정보도 읽지 않습니다. |
+| `checks.rs` | 다른 도구가 쓴 목록(`<name>.json`), 사용자의 체크(`<name>-done.json`), 목록에 있는 링크 열기. |
+| `study.rs`, `todo.rs` | `checks.rs` 위의 공부 계획과 할 일 목록. |
+| `agents.rs` | `~/.claude`와 `~/.codex`의 상태 파일로 본 Claude Code와 Codex 세션 상태. 대화 내용은 화면으로 보내지 않습니다. |
+| `automations.rs` | `automations.json` 목록을 검사하고, 작업마다 launchd에 상태를 묻고(`launchctl print`에서 state·runs·마지막 종료만 남김) 성공 파일의 날짜를 읽습니다. 상태 판단은 `src/automations.ts`가 합니다. 목록에 있는 로그만 열고 경로는 화면으로 보내지 않습니다. |
+| `widget.rs` | 바탕화면 위젯 창들: 바탕화면 아이콘 바로 위 층, 모든 Space, 내용에 맞춘 높이, 저장된 위치(`<label>.json`). |
 | `notify.rs`, `state.rs`, `commands.rs`, `lib.rs` | 알림, 공유 상태, IPC wrapper, app/tray/plugin wiring. |
 
 ## Scheduling과 snapshot flow
 
-기본 주기는 port/process/health 3초, Docker `ps` 5초, Docker stats 15초, Git 20초, discovery 10분입니다.
+기본 주기는 port/process/health 3초, Docker `ps` 5초, Docker stats 15초, Git 20초, discovery 10분입니다. Panel이 숨겨져 있으면 port/process/health 주기를 설정값의 3배(더 길게 설정하지 않았다면 최대 15초)로 늦춥니다.
 
 1. 시간이 된 collector가 격리된 데이터를 만들며 실패는 다른 source를 중단하지 않고 기록합니다.
 2. `link.rs`가 불변 project-centric `Snapshot`과 귀속 신뢰도를 만듭니다.
@@ -121,7 +132,7 @@ Live log buffer는 메모리에 있고 structured timeline event는 rotation과 
 - Launch: `list_launch_targets`, `save_launch_target`, `open_launch_target`, `open_launch_when_ready`.
 - Timeline: `get_project_timeline`, `create_diagnostic_bundle`.
 - Backup: `export_settings_backup`, `preview_settings_import`, `apply_settings_import`.
-- Tool/update: dev-finder, Code Intelligence, `check_for_update`.
+- Tool/update: Code Intelligence, `check_for_update`, `get_install_recovery`.
 
 Event는 snapshot/toast/pause/log/managed-exit와 preset progress channel을 포함합니다.
 
@@ -130,10 +141,10 @@ Event는 snapshot/toast/pause/log/managed-exit와 preset progress channel을 포
 - 루트 `package.json`: private React/Tauri build workspace, 1.0.1.
 - `installer/package.json`: publish 가능한 `@min0504/dev-cockpit` 1.0.1, `install.js`를 npx binary로 노출.
 - 게시된 npm installer: 고정 unsigned v1.0.1 ZIP + SHA-256 + quarantine 제거, `--dir`/`--no-open`만 지원, rollback copy 없이 교체.
-- 현재 RC installer source: legacy settings backup, previous-app rollback, channel parsing을 추가했지만 공개 1.0.1 tarball과 다르고 여전히 v1.0.1을 가리킴.
+- 현재 RC installer 1.0.2: 서명된 manifest v1만 허용. ZIP/tree hash 검증 후 private staging, fsync/atomic journal, 앱 rename, 실패 복원. 사용자 설정과 quarantine은 변경하지 않음.
 - Release workflow: build → sign/notarize → ZIP/hash → manifest → 게시 전 gate → GitHub Release.
 
-현재 workflow는 placeholder manifest signature를 만들고 앱에도 placeholder public key가 있으므로 게시 전 gate가 release 생성 전에 실패합니다. Runtime verifier도 실제 Ed25519가 구현되지 않아 key 형식만 그럴듯해도 fail-closed입니다.
+실제 Ed25519 검증은 Rust/Node 양쪽에 구현돼 있습니다. `installer/trusted-keys.json`은 비어 있어 운영 업데이트/게시는 차단됩니다. Installer 재실행과 앱 시작이 같은 journal을 검증해 완료 처리 또는 rollback합니다. 손상/누락된 기록과 알 수 없는 파일은 보존 후 차단합니다. 두 앱 rename 사이 중단돼 앱 경로가 없으면 installer 재실행으로 복원합니다. Canonical 규약·migration·복구 한계는 [SIGNING.md](SIGNING.md)를 참고하세요.
 
 ## 보안 경계
 
@@ -146,4 +157,4 @@ Event는 snapshot/toast/pause/log/managed-exit와 preset progress channel을 포
 
 ## 검증 경계
 
-자동 RC 검증은 compile, lint/test, frontend type/build, process-group scenario, identity recovery, loopback launch, preflight zero-start, masking, backup 검증을 다룹니다. production GUI, 설치 앱 relaunch, reboot, 실제 서명/공증, 실제 Ed25519, fresh-machine 설치는 release blocker입니다. 메모리 추세는 보류합니다.
+자동 RC 검증은 compile, lint/test, frontend type/build, process-group scenario, identity recovery, loopback launch, preflight zero-start, masking, backup 검증을 다룹니다. production GUI, 설치 앱 relaunch, reboot, 실제 서명/공증, 운영 key 등록, fresh-machine 설치는 검증 필요인 release blocker입니다. Ephemeral Ed25519, runtime 간 복구, SIGKILL fault injection과 업데이트 UI는 기존 test suite에서 검증합니다. 메모리 추세는 보류합니다.

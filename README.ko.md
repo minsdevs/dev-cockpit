@@ -13,7 +13,7 @@ macOS 메뉴바에 상주하는 로컬 개발 환경 대시보드입니다.
 - production `.app` GUI 전체 click-through와 설치 앱 재실행 복구를 끝까지 검증하지 못했습니다.
 - 실제 Mac 재부팅 후 복구는 수행하지 않았습니다.
 - 검증 Mac에 유효한 Developer ID가 없어 실제 서명·공증·스테이플·Gatekeeper 허용 경로가 미검증입니다.
-- updater에는 production Ed25519 키와 실제 암호 검증 의존성이 없습니다. 모든 update manifest를 의도적으로 거부하는 fail-closed 상태입니다.
+- Rust/Node Ed25519 검증과 중단된 설치 복구는 구현했습니다. Production 신뢰 공개키 목록은 비어 있어 운영 업데이트·배포는 fail-closed로 차단합니다.
 - 프로젝트별 메모리 추세와 과부하 알림은 계속 보류합니다.
 
 [추가 기능 및 RC 기록](ADDITIONAL_FEATURES.md)과 [서명·배포 상태](docs/SIGNING.md)를 참고하세요.
@@ -21,6 +21,12 @@ macOS 메뉴바에 상주하는 로컬 개발 환경 대시보드입니다.
 ## 기능
 
 - **프로젝트 중심 모니터링** — 포트, 프로세스 CPU/RSS, Docker, Git, health, 충돌과 귀속 신뢰도.
+- **바탕화면 위젯** — 모든 앱 뒤, 바탕화면에 고정되는 창(선택):
+  - **Open now:** 실행 중이거나 포트를 쓰는 모든 것, 응답 없는 것, 최근에 바꾼 문서. 문서마다 **Open**과 **Show in Finder** 버튼이 있습니다.
+  - **AI limits:** AI 요금제마다 얼마나 썼고 언제 초기화되는지. 사용자가 준비한 `ai-limits` 명령에서 읽습니다.
+  - **AI sessions:** 나를 기다리거나 작업 중이거나 끝난 Claude Code·Codex 세션.
+  - **Study**와 **To-do:** 다른 도구가 쓴 목록. 체크와 링크를 씁니다.
+  - **Automations:** 백그라운드 작업이 돌았고 성공했는지, 실패했거나 늦었는지. launchd와 작업마다 남기는 파일의 날짜로 판단합니다.
 - **보호된 제어** — 발견되거나 명시적으로 설정한 시작 명령, 프로세스 그룹 단위 중지/재시작, 저신뢰 귀속의 승인 절차.
 - **프리셋 계획·실행** — 의존 순서, 병렬 그룹, readiness, rollback, 읽기 전용 preflight/dry-run. 실제 시작 직전에도 재검사하며 차단 오류가 있으면 0개 서비스를 시작합니다.
 - **보수적 세션 복구** — PID, PGID, OS 시작 시각, 명령 hash, cwd와 프로젝트를 모두 검증한 뒤 재연결합니다. 불확실 항목은 읽기 전용이며 자동 재시작하지 않습니다.
@@ -46,32 +52,36 @@ macOS 메뉴바에 상주하는 로컬 개발 환경 대시보드입니다.
 
 ## 설치와 package 구조
 
-사용자가 실행하는 npm package는 [`installer/package.json`](installer/package.json)의 **`@min0504/dev-cockpit@1.0.1`** installer package입니다.
+| 버전 대상 | 버전 | 근거 |
+|---|---|---|
+| 비공개 React/Tauri 앱 워크스페이스 | `1.0.1` | [루트 매니페스트](package.json). 이 워크스페이스는 npm 게시 대상이 아님 |
+| 현재 체크아웃의 설치 프로그램 소스 | `1.0.2` | [설치 패키지 매니페스트](installer/package.json) |
+| npm에 게시된 설치 패키지 (`latest`, 2026-11-23 확인) | `@min0504/dev-cockpit@1.0.2` | [npm 레지스트리 메타데이터](https://registry.npmjs.org/@min0504%2fdev-cockpit/latest) |
+
+설치 프로그램을 내려받거나 실행하지 않고 현재 태그만 확인하려면:
 
 ```bash
-npx @min0504/dev-cockpit@1.0.1
+npm view @min0504/dev-cockpit dist-tags.latest
 ```
 
-`npx @min0504/dev-cockpit`은 npm 규칙에 따라 게시된 installer 버전을 선택합니다. 저장소의 1.0.1 installer 자체는 `v1.0.1` Apple Silicon ZIP과 고정 SHA-256을 사용하며 GitHub의 최신 release를 동적으로 선택하지 않습니다.
-
-루트 [`package.json`](package.json)도 버전은 1.0.1이지만 `"private": true`입니다. React/Tauri 소스 workspace이며 npm installer로 배포되는 package가 아닙니다. npm에는 `installer/`의 `install.js`가 `dev-cockpit` 실행 파일로 게시됩니다.
+버전 번호가 같아도 게시된 압축 파일과 이 체크아웃의 내용이 같다는 뜻은 아닙니다. 게시된 `1.0.2`의 메타데이터에는 파일 2개가 기록돼 있고, 로컬 설치 매니페스트는 포함할 파일 4개를 나열합니다. 아래 내용은 과거 `1.0.1`에 관한 설명이며 게시된 `1.0.2`의 설치·보안 동작을 검증한 결과가 아닙니다.
 
 ### 기존 1.0.1 installer의 보안 현실
 
-기존 installer는 **서명되지 않은** GitHub artifact를 다운로드하고 고정 SHA-256과 비교한 뒤 압축을 풀고, 실행 전에 `com.apple.quarantine`을 제거합니다. 현재 실제 동작이며 unsigned 개발자용 배포 경로로만 봐야 합니다.
+과거 `1.0.1` 설치 프로그램은 **서명되지 않은** GitHub 산출물과 고정 SHA-256을 사용했습니다. 해시 일치나 설치 성공은 배포자 신원·코드 서명·공증의 증거가 아닙니다.
 
 - SHA-256은 installer에 내장된 hash와 byte가 같은지 확인하는 무결성 검사입니다. **publisher identity나 macOS 코드서명 증명이 아닙니다.**
 - quarantine 제거는 정상적인 첫 실행 Gatekeeper quarantine 경로를 우회할 뿐, 앱을 서명하거나 공증하지 않습니다.
 - **npm에 게시된 1.0.1**은 `--dir`, `--no-open`, help만 지원합니다. 기존 앱을 삭제한 뒤 새 앱을 풀며 previous-app rollback이나 settings-backup option이 없습니다.
-- **현재 repository의 RC installer source**(여전히 1.0.1 표기)는 `--channel`, `--no-preserve`, legacy `~/.config/dev-cockpit` backup과 `Dev Cockpit.previous.app`을 추가했습니다. 이 변경은 공개 1.0.1 tarball에 없고 `--channel`도 고정 다운로드 URL을 바꾸지 않습니다. 현재 macOS Application Support의 app config는 `.app` 교체와 별도로 유지됩니다.
+- 체크아웃된 `1.0.2`의 동작은 [설치 진입점](installer/install.js)과 [교체 처리 코드](installer/transaction.js)를 확인하세요. 버전 번호만으로 해당 옵션이나 보호 장치가 npm 배포본에도 있다고 단정하지 않습니다.
 
-옵션 확인:
+과거 버전을 고정한 도움말 예시입니다. 최신 태그를 뜻하지 않습니다.
 
 ```bash
 npx @min0504/dev-cockpit@1.0.1 --help
 ```
 
-[GitHub Releases](https://github.com/Min0504/dev-cockpit/releases)에서 수동 설치할 수도 있지만 기존 artifact가 unsigned라는 제약은 같습니다.
+[GitHub Releases](https://github.com/minsdevs/dev-cockpit/releases)에서 수동 설치할 수도 있지만 기존 artifact가 unsigned라는 제약은 같습니다.
 
 ## 빌드와 실행
 
@@ -90,7 +100,7 @@ npm run tauri build
 
 | 동작 | 방법 |
 | --- | --- |
-| 패널 토글 | 메뉴바 아이콘 또는 `⌃⌥D` |
+| 패널 토글 | 메뉴바 아이콘 |
 | 검색 | `/` 또는 `⌘F` |
 | 닫기/뒤로 | `Esc` |
 | 서비스 강제 중지 | Stop을 `⌥`-클릭 |
@@ -132,13 +142,13 @@ npm run build
 (cd src-tauri && cargo test --all-targets --all-features)
 ```
 
-현재 RC 기록은 Rust 92개, frontend 25개 테스트, typecheck와 production frontend build 통과입니다. 이는 production GUI, reboot, 서명/공증, 실제 Ed25519, fresh-machine 검증을 대신하지 않습니다.
+기존 테스트 명령에 ephemeral Ed25519, 변조/중단 설치, Node↔Rust 복구 및 업데이트 UI 테스트가 포함됩니다. Production GUI, 실제 reboot, 서명/공증, 운영 key provisioning, fresh-machine 검증은 별도로 필요합니다. 규약과 제한은 [SIGNING.md](docs/SIGNING.md)를 참고하세요.
 
 ## 배포 정책
 
 - **Unsigned 개발자용 배포:** 소스 빌드와 기존 고정 1.0.1 npx installer. unsigned/quarantine 제거 동작을 이해한 사용자를 위한 경로입니다.
 - **정식 macOS 배포:** Developer ID 서명, Apple 공증·스테이플 artifact와 앱이 실제 검증하는 Ed25519 서명 update manifest가 필요합니다. Apple Developer Program은 이 정식 Developer ID/공증 경로의 요구사항이며, **npm package 게시 자체의 요구사항이 아닙니다.**
-- 현재 release workflow는 GitHub Release 생성 전에 위 조건을 검사합니다. credentials, entitlements, Ed25519 key pair와 실제 crypto 검증이 준비될 때까지 새 signed release를 fail-closed로 차단합니다.
+- 현재 release workflow는 GitHub Release 생성 전에 위 조건을 검사합니다. credentials, entitlements와 운영 Ed25519 신뢰키·서명이 준비될 때까지 새 signed release를 fail-closed로 차단합니다.
 
 ## 라이선스
 

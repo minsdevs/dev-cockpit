@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { withConfirmation } from "./confirm";
 import { ipc } from "./ipc";
 import {
   useClock,
@@ -6,10 +7,12 @@ import {
   useManagedExitToast,
   usePausedState,
   useSnapshot,
+  useTheme,
   useToasts,
 } from "./hooks";
 import type { AppConfig, Service, Snapshot } from "./types";
-import { containerMatches, projectMatches, serviceMatches } from "./utils";
+import { containerMatches, plural, projectMatches, serviceMatches, tildify } from "./utils";
+import { widgetModel } from "./widget";
 import { ProjectCard, type ProjectCallbacks } from "./components/ProjectCard";
 import { ServiceRow } from "./components/ServiceRow";
 import { ContainerRow } from "./components/ContainerRow";
@@ -20,10 +23,7 @@ import { TimelinePanel } from "./components/TimelinePanel";
 import {
   IconChevron,
   IconGear,
-  IconPause,
   IconPin,
-  IconPlay,
-  IconRefresh,
   IconSearch,
   IconWarn,
   IconX,
@@ -44,8 +44,10 @@ export default function App() {
   const now = useClock(15_000);
   const [query, setQuery] = useState("");
   const [sheet, setSheet] = useState<SheetState>(null);
-  const [idleOpen, setIdleOpen] = useState(false);
+  // Until chosen: open when nothing runs, because starting is then the task.
+  const [idleChoice, setIdleChoice] = useState<boolean | null>(null);
   const [otherOpen, setOtherOpen] = useState(false);
+  const [remoteOpen, setRemoteOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement | null>(null);
 
   useManagedExitToast(push);
@@ -79,18 +81,10 @@ export default function App() {
   const cb: ProjectCallbacks = useMemo(
     () => ({
       onStop: (pid, force, confirmed) => {
-        ipc.stopService(pid, force ?? false, confirmed).catch((e) => {
-          const msg = String(e);
-          if (msg.startsWith("confirmation_required:")) {
-            // Show confirmation dialog for low-attribution processes
-            const detail = msg.slice("confirmation_required:".length);
-            if (window.confirm(`⚠️ Stop process?\n\n${detail}`)) {
-              ipc.stopService(pid, force ?? false, true).catch((e2) => push(String(e2)));
-            }
-          } else {
-            push(msg);
-          }
-        });
+        withConfirmation(
+          (ok) => ipc.stopService(pid, force ?? false, ok || confirmed),
+          (detail) => window.confirm(`⚠️ Stop process?\n\n${detail}`),
+        ).catch((e) => push(String(e)));
       },
       onStart: (projectPath, serviceName) => {
         ipc
@@ -99,9 +93,11 @@ export default function App() {
           .catch((e) => push(String(e)));
       },
       onRestart: (svc: Service) => {
-        ipc
-          .restartService(svc.pid, svc.projectPath, svc.name)
-          .then(() => push(`Restarting ${svc.name}…`))
+        withConfirmation(
+          (ok) => ipc.restartService(svc.pid, svc.projectPath, svc.name, ok),
+          (detail) => window.confirm(`⚠️ Stop and restart process?\n\n${detail}`),
+        )
+          .then((done) => done && push(`Restarting ${svc.name}…`))
           .catch((e) => push(String(e)));
       },
       onOpenLogs: openLogs,
@@ -150,6 +146,9 @@ export default function App() {
 
   const q = query.trim().toLowerCase();
   const view = useMemo(() => selectView(snapshot, q, config), [snapshot, q, config]);
+  const idleOpen = q.length > 0 || (idleChoice ?? view.activeProjects.length === 0);
+
+  const status = useMemo(() => widgetModel(snapshot, paused), [snapshot, paused]);
 
   const togglePin = () => {
     if (!config) return;
@@ -160,15 +159,19 @@ export default function App() {
     <div className="panel">
       <header className="header drag-region" data-tauri-drag-region>
         <span className="brand" data-tauri-drag-region>
-          <span className={`brand-dot${paused ? " paused" : ""}`} />
           Dev Cockpit
+          {ready && (
+            <span className={`brand-status ${status.level}`} data-tauri-drag-region>
+              {status.status}
+            </span>
+          )}
         </span>
         <span className="spacer" data-tauri-drag-region />
         <span className="search">
           <IconSearch size={11} />
           <input
             ref={searchRef}
-            placeholder="Search projects, ports…"
+            placeholder="Search name or port"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -183,15 +186,8 @@ export default function App() {
           )}
         </span>
         <button
-          className={`icon-btn${paused ? " active" : ""}`}
-          title={paused ? "Resume monitoring" : "Pause monitoring"}
-          onClick={() => setPaused(!paused)}
-        >
-          {paused ? <IconPlay size={12} /> : <IconPause size={12} />}
-        </button>
-        <button
           className={`icon-btn${config?.pinned ? " active" : ""}`}
-          title={config?.pinned ? "Unpin (hide on focus loss)" : "Pin panel open"}
+          title={config?.pinned ? "Stop keeping this panel open" : "Keep this panel open"}
           onClick={togglePin}
         >
           <IconPin />
@@ -212,7 +208,7 @@ export default function App() {
               <div key={c.port}>
                 <div className="banner-title">
                   <IconWarn size={13} />
-                  Port :{c.port} claimed by {c.entries.length} processes
+                  {c.entries.length} processes are using port {c.port}
                 </div>
                 {c.entries.map((e, i) => (
                   <div key={i} className="entry">
@@ -239,9 +235,9 @@ export default function App() {
                 <>No matches for "{query}"</>
               ) : (
                 <>
-                  Nothing running right now.
+                  Nothing is running.
                   <br />
-                  Projects with a start command will appear here — press ▶ to launch them.
+                  Add a project folder in Settings to start its services from here.
                 </>
               )}
             </div>
@@ -249,7 +245,7 @@ export default function App() {
 
         {view.activeProjects.length > 0 && (
           <>
-            <div className="section-label">Active</div>
+            <div className="section-label">Running</div>
             {view.activeProjects.map((p) => (
               <ProjectCard key={p.path} project={p} now={now} cb={cb} />
             ))}
@@ -259,11 +255,11 @@ export default function App() {
         {view.orphans.length > 0 && (
           <>
             <div className="section-label">
-              Services without a project
+              Running outside a project
               <span className="count">{view.orphans.length}</span>
             </div>
             <div className="card">
-              <div className="rows" style={{ borderTop: "none" }}>
+              <div className="rows">
                 {view.orphans.map((s) => (
                   <ServiceRow key={s.id} svc={s} now={now} cb={cb} />
                 ))}
@@ -279,7 +275,7 @@ export default function App() {
               <span className="count">{view.unlinked.length}</span>
             </div>
             <div className="card">
-              <div className="rows" style={{ borderTop: "none" }}>
+              <div className="rows">
                 {view.unlinked.map((c) => (
                   <ContainerRow key={c.id} c={c} cb={cb} />
                 ))}
@@ -291,13 +287,13 @@ export default function App() {
         {view.idleProjects.length > 0 && (
           <>
             <div className="section-label">
-              <button onClick={() => setIdleOpen(!idleOpen)}>
-                <IconChevron size={10} open={idleOpen || q.length > 0} />
-                Idle projects
+              <button aria-expanded={idleOpen} onClick={() => setIdleChoice(!idleOpen)}>
+                <IconChevron size={10} open={idleOpen} />
+                Not running
                 <span className="count">{view.idleProjects.length}</span>
               </button>
             </div>
-            {(idleOpen || q.length > 0) &&
+            {idleOpen &&
               view.idleProjects.map((p) => (
                 <ProjectCard key={p.path} project={p} now={now} cb={cb} />
               ))}
@@ -307,15 +303,15 @@ export default function App() {
         {view.others.length > 0 && (
           <>
             <div className="section-label">
-              <button onClick={() => setOtherOpen(!otherOpen)}>
+              <button aria-expanded={otherOpen} onClick={() => setOtherOpen(!otherOpen)}>
                 <IconChevron size={10} open={otherOpen || q.length > 0} />
-                Other listeners
+                Other open ports
                 <span className="count">{view.others.length}</span>
               </button>
             </div>
             {(otherOpen || q.length > 0) && (
-              <div className="card idle">
-                <div className="rows" style={{ borderTop: "none" }}>
+              <div className="card">
+                <div className="rows">
                   {view.others.map((s) => (
                     <OtherRow key={s.id} svc={s} />
                   ))}
@@ -324,37 +320,51 @@ export default function App() {
             )}
           </>
         )}
+
+        {view.withoutRemote.length > 0 && (
+          <>
+            <div className="section-label">
+              <button aria-expanded={remoteOpen} onClick={() => setRemoteOpen(!remoteOpen)}>
+                <IconChevron size={10} open={remoteOpen} />
+                No remote repository
+                <span className="count">{view.withoutRemote.length}</span>
+              </button>
+            </div>
+            {remoteOpen && (
+              <div className="plain-list">
+                {view.withoutRemote.map((p) => (
+                  <button key={p.path} title="Show this project" onClick={() => setQuery(p.path)}>
+                    {p.name}
+                    <small>{tildify(p.path)}</small>
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        )}
       </main>
 
       <footer className="footer">
         <span className="foot-item">
-          <span className="dot ok" style={{ width: 5, height: 5 }} />
-          {snapshot.totals.runningServices} services
+          {plural(snapshot.totals.runningServices, "service")}
         </span>
         <span className="foot-item">
           {snapshot.docker.available
-            ? `${snapshot.totals.runningContainers} containers`
-            : "docker off"}
+            ? plural(snapshot.totals.runningContainers, "container")
+            : "Docker is off"}
         </span>
-        <span className="foot-item">{snapshot.totals.listeningPorts} ports</span>
-        {paused && (
-          <span className="foot-item" style={{ color: "var(--warn)" }}>
-            paused
-          </span>
-        )}
+        <span className="foot-item">{plural(snapshot.totals.listeningPorts, "open port")}</span>
         {snapshot.errors.length > 0 && (
           <span className="err" title={snapshot.errors.join("\n")}>
             ⚠ {snapshot.errors[0]}
           </span>
         )}
         <span style={{ flex: 1 }} />
-        <button
-          className="icon-btn"
-          style={{ width: 20, height: 20 }}
-          title="Rescan now"
-          onClick={() => ipc.forceScan().catch(() => {})}
-        >
-          <IconRefresh size={11} />
+        <button className="text-btn" onClick={() => setPaused(!paused)}>
+          {paused ? "Resume" : "Pause"}
+        </button>
+        <button className="text-btn" onClick={() => ipc.forceScan().catch(() => {})}>
+          Refresh
         </button>
       </footer>
 
@@ -407,34 +417,19 @@ function selectView(snapshot: Snapshot, q: string, config: AppConfig | null) {
   const showIdle = config?.showIdleProjects !== false;
   const activeProjects = projects.filter((p) => p.active);
   const idleProjects = showIdle ? projects.filter((p) => !p.active) : [];
-  return { activeProjects, idleProjects, orphans, unlinked, others };
+  const withoutRemote = projects.filter((p) => (p.active || showIdle) && p.git?.remoteConfigured === false);
+  return { activeProjects, idleProjects, withoutRemote, orphans, unlinked, others };
 }
 
 function OtherRow({ svc }: { svc: Service }) {
   return (
     <div className="svc-row">
       <span className="dot unknown" />
-      <span className="svc-name" style={{ color: "var(--text-2)" }}>
+      <span className="svc-name">
         {svc.name}
       </span>
       <span className="svc-fw">pid {svc.pid ?? "–"}</span>
-      <span className="port muted">{svc.ports.map((p) => `:${p}`).join(" ")}</span>
+      <span className="port">{svc.ports.map((p) => `:${p}`).join(" ")}</span>
     </div>
   );
-}
-
-function useTheme(config: AppConfig | null) {
-  useEffect(() => {
-    const apply = () => {
-      const pref = config?.theme ?? "system";
-      const dark =
-        pref === "dark" ||
-        (pref === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
-      document.documentElement.dataset.theme = dark ? "dark" : "light";
-    };
-    apply();
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    mq.addEventListener("change", apply);
-    return () => mq.removeEventListener("change", apply);
-  }, [config?.theme]);
 }

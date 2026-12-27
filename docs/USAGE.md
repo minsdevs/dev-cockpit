@@ -39,7 +39,7 @@ Use this only as an unsigned developer distribution. See [SIGNING.md](SIGNING.md
 ### Build from source
 
 ```bash
-git clone https://github.com/Min0504/dev-cockpit.git
+git clone https://github.com/minsdevs/dev-cockpit.git
 cd dev-cockpit
 npm install
 npm run tauri build
@@ -55,25 +55,120 @@ This does not by itself produce a Developer ID signed or notarized artifact.
 
 ## 2. Open and navigate
 
-After launch, use the menu-bar gauge icon or `⌃⌥D`.
+After launch, use the menu-bar gauge icon.
 
 | Key/action | Result |
 | --- | --- |
-| `⌃⌥D` | Toggle the panel globally |
+| Click the menu-bar gauge icon | Show or hide the panel |
+| Right-click the menu-bar gauge icon | Open the tray menu |
 | `/` or `⌘F` | Focus search |
 | `Esc` | Close the current sheet, clear search, then hide the panel |
 | Pin | Keep the panel visible on focus loss |
-| Tray → Pause Monitoring | Stop periodic scans |
-| Tray → Rescan Now | Force scan and project rediscovery |
+| Panel → Pause, or Tray → Pause Monitoring | Stop periodic scans |
+| Panel → Refresh, or Tray → Rescan Now | Force scan and project rediscovery |
+| Tray → Desktop Widgets | Show or hide each desktop widget |
 
-The panel groups active projects, idle projects, unattributed development processes, unlinked containers, and optional non-development listeners. Port conflicts appear separately.
+The panel groups projects into **Running**, **Running outside a project**, unlinked containers, **Not running**, **Other open ports**, and **No remote repository**. Two processes on one port are reported at the top.
+
+A green dot means the process or container is running. It turns yellow or red, with the reason in words, only when a check found a problem. Open a row to see whether its health was checked at all.
+
+### Desktop widgets
+
+There are six, each turned on in **Settings** or **Tray → Desktop Widgets**. They stay on the desktop under every app and on every Space, and do not take focus. Drag a widget by its title to move it; the position is remembered.
+
+#### Open now
+
+- It lists everything, without a maximum: what is running (problems first) and other open ports by program. If the list is longer than the screen, it scrolls.
+- **Settings → Other open ports** also hides that column here.
+- **Recent files** are the 12 documents (PDF, Word, HWP, PowerPoint, Excel, iWork) changed last in your home folder, at most three from one folder. Click one, or **Open**, to open it; **Show in Finder** shows it selected in its folder. Spotlight supplies the names; contents are not read.
+- Click it, or **Open panel**, to open the panel. **Open** opens the project's web address.
+
+#### AI limits
+
+It shows how much of each AI plan is used, per period, and when that starts over. The bar turns yellow at 70% and red at 90%. Numbers that are not current are dimmed and say how old they are. Point at a cell for the exact reset time.
+
+Dev Cockpit does not ask any AI service itself. It runs `~/.local/bin/ai-limits --widget`, a command you provide, every two minutes (not while monitoring is paused). **Refresh** adds `--refresh`. The command prints:
+
+```json
+{"services": [{"name": "Codex", "plan": "team", "icon": "data:image/png;base64,…",
+  "updatedAt": 1798295454, "failed": false,
+  "limits": [{"group": "", "minutes": 300, "usedPercent": 48, "resetsAt": 1798313454}]}]}
+```
+
+Only `name`, `limits` and `usedPercent` are required. Times are seconds since 1970, `minutes` is the length of the period, and `group` names the models when a service counts them apart. Set `failed` when the numbers are older ones because the last read did not work.
+
+#### AI sessions
+
+Claude Code and Codex sessions on this Mac: which one waits for you, which failed, which is still working and for how long, and which are done. It reads the state files those tools keep in `~/.claude` and `~/.codex`, and never what was said in a session. Codex does not note that it waits for a permission: such a session shows as working, and as waiting after an hour without news.
+
+#### Study and To-do
+
+Both show a list another tool writes, such as a script or an AI assistant. Dev Cockpit reads the file, keeps your ticks in a file of its own (`study-done.json`, `todo-done.json`), and never changes the list. Rewrite the list whenever you like: a tick stays as long as the item keeps its `id`.
+
+`~/Library/Application Support/com.min0504.devcockpit/study.json` holds the study days: the coming ones, and the last one if you want to be told what was left of it:
+
+```json
+{"syncedAt": 1798334288, "days": [{"date": "2027-01-04", "start": "14:00", "end": "18:00",
+  "title": "Networks", "notes": ["Exam at 20:00"], "links": [],
+  "steps": [{"id": "2027-01-04/textbook", "label": "Textbook", "text": "p.120–142",
+    "links": [{"label": "Chapter 7", "url": "https://example.com/7"}]}]}]}
+```
+
+Only `date`, `title`, `steps`, and each step's `id` and `label` are required. `syncedAt` is in seconds since 1970; an old one is pointed out.
+
+`todo.json` in the same folder holds what you have to do yourself:
+
+```json
+[{"id": "library-books", "title": "Return the library books", "due": "2027-01-15T18:00",
+  "detail": "Main building, first floor", "links": [{"label": "Map", "url": "https://example.com/map"}]}]
+```
+
+Only `id` and `title` are required. `due` is a local date, with a time if there is one.
+
+Links may be web pages or links into apps (`myapp://…`). Links to files are refused, and only a link that is in the list now can be opened.
+
+#### Automations
+
+It shows whether your background jobs ran and succeeded, without opening a log. You write the list, `automations.json` in the same folder; Dev Cockpit works out the state every minute (not while monitoring is paused):
+
+```json
+[{"id": "backup", "title": "Nightly backup", "schedule": "Every day 02:00",
+  "launchdLabel": "com.example.backup", "successFile": "~/backups/last-success",
+  "logFile": "~/Library/Logs/backup.log", "maxAgeHours": 26},
+ {"id": "digest", "title": "Mail digest", "schedule": "Weekdays 08:30",
+  "successFile": "~/digest/latest.txt", "maxAgeHours": 80}]
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Required, different for each job, up to 200 characters |
+| `title`, `schedule` | Required, one line, up to 120 and 80 characters. The schedule is only shown |
+| `launchdLabel` | A LaunchAgent of yours: letters, digits and `.` `_` `-` |
+| `successFile` | A file the job writes when it succeeds. Its date counts as the last success |
+| `maxAgeHours` | How old the last success may get before the job is late: above 0, up to 8784. Needs a `successFile` |
+| `logFile` | Adds **Open log**, which opens the file in its default app |
+
+Paths start with `/` or `~/`. The list holds up to 50 jobs and 256 KB. A field with another name, an `id` used twice or any other mistake is reported in the widget instead of a guess.
+
+The first state that fits is shown:
+
+| State | When |
+| --- | --- |
+| **Running** | launchd is running it now. A failure of the run before is mentioned |
+| **Failed** | The last run ended with an exit code other than 0, or by a signal |
+| **Late** | The last success is older than `maxAgeHours` |
+| **Not run yet** | launchd has not started it since you logged in, as with a monthly job after a restart, and no success within `maxAgeHours` is known |
+| **OK** | The last success is within `maxAgeHours`, or the last run ended with exit code 0. With a `successFile`, that file must exist |
+| **Unknown** | None of the above can be told. The row says why, for example **Not loaded in launchd** |
+
+Failed and late jobs come first. A job that another app schedules has no `launchdLabel` and is judged by its `successFile` alone; give it `maxAgeHours`, or it stays **Unknown**. The contents of these files are never read, and nothing else that launchd reports, such as environment variables, is kept or shown.
 
 ## 3. Services and attribution safety
 
-Service rows show framework/runtime, PID, port, CPU, memory, uptime, health, and attribution details.
+Service rows show the name, port, CPU, memory, uptime, and **Open** / **Stop** / **Start** buttons. Open a row for logs, restart, the command, PID, health, and attribution.
 
 - **Start:** uses a discovered start command or an explicit project override in the service cwd.
-- **Stop:** sends SIGTERM; `⌥`-click requests SIGKILL. Managed process groups are stopped together.
+- **Stop:** sends SIGTERM. **Force kill** in the opened row sends SIGKILL. Managed process groups are stopped together.
 - **Restart:** stop then start when the command is known.
 - **Low-confidence ownership:** the UI asks for confirmation showing PID, full command, cwd, and parent information. System or unrelated processes are not silently treated as safe.
 - **Health:** TCP is the safe default. HTTP checks are used only for recognized HTTP services or explicit per-service configuration. Custom method/path/status/interval settings are available through project config; remote health URLs are rejected.

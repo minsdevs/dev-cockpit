@@ -1,5 +1,5 @@
 //! Git status collection. Read-only, never takes locks
-//! (GIT_OPTIONAL_LOCKS=0), hard 4s timeout per repository.
+//! (GIT_OPTIONAL_LOCKS=0), with a timeout for each Git command.
 
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -20,17 +20,19 @@ fn git(path: &str, args: &[&str], timeout: Duration) -> Option<String> {
     let mut child = cmd.spawn().ok()?;
     let deadline = std::time::Instant::now() + timeout;
     let mut stdout = child.stdout.take()?;
-    let reader = std::thread::spawn(move || {
+    let reader = std::thread::spawn(move || -> std::io::Result<Vec<u8>> {
         use std::io::Read;
-        let mut buf = String::new();
-        let _ = stdout.read_to_string(&mut buf);
-        buf
+        let mut buf = Vec::new();
+        stdout.read_to_end(&mut buf)?;
+        Ok(buf)
     });
     loop {
         match child.try_wait().ok()? {
             Some(st) => {
-                let out = reader.join().unwrap_or_default();
-                return if st.success() { Some(out) } else { None };
+                let out = reader.join().ok()?.ok()?;
+                return st
+                    .success()
+                    .then(|| String::from_utf8_lossy(&out).into_owned());
             }
             None => {
                 if std::time::Instant::now() >= deadline {
@@ -56,6 +58,8 @@ pub fn collect(path: &str) -> Option<GitInfo> {
         Duration::from_secs(4),
     )?;
     let mut info = parse_status(&status);
+    info.remote_configured =
+        git(path, &["remote"], Duration::from_secs(4)).map(|names| !names.is_empty());
 
     if let Some(log) = git(
         path,
@@ -92,6 +96,7 @@ pub fn parse_status(raw: &str) -> GitInfo {
         dirty_count: dirty,
         ahead,
         behind,
+        remote_configured: None,
         last_commit: None,
     }
 }
@@ -134,6 +139,44 @@ mod tests {
         let g = parse_status("# branch.oid abc\n# branch.head (detached)\n");
         assert_eq!(g.branch, "(detached)");
         assert_eq!(g.dirty_count, 0);
+        assert_eq!(g.remote_configured, None);
+    }
+
+    #[test]
+    fn detects_remotes_independently_of_upstream_in_main_and_linked_worktrees() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().to_str().unwrap();
+        let run = |args: &[&str]| {
+            let mut isolated = vec!["-c", "core.hooksPath=/dev/null"];
+            isolated.extend_from_slice(args);
+            git(path, &isolated, Duration::from_secs(4)).unwrap()
+        };
+        assert!(collect(path).is_none());
+        run(&["init", "-q"]);
+        assert_eq!(collect(path).unwrap().remote_configured, Some(false));
+        run(&["remote", "add", "mirror", "../local-mirror.git"]);
+        assert_eq!(collect(path).unwrap().remote_configured, Some(true));
+
+        run(&[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "commit.gpgSign=false",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "initial",
+        ]);
+        let worktree_parent = tempfile::tempdir().unwrap();
+        let worktree = worktree_parent.path().join("linked");
+        let linked = worktree.to_str().unwrap();
+        run(&["worktree", "add", "-q", "--detach", linked, "HEAD"]);
+        assert_eq!(collect(linked).unwrap().remote_configured, Some(true));
+        run(&["remote", "remove", "mirror"]);
+        assert_eq!(collect(linked).unwrap().remote_configured, Some(false));
     }
 
     #[test]

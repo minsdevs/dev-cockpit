@@ -74,6 +74,7 @@ export interface CommitInfo {
 
 export interface GitInfo {
   branch: string;
+  remoteConfigured?: boolean | null;
   dirtyCount: number;
   ahead: number;
   behind: number;
@@ -118,6 +119,31 @@ export interface Totals {
   runningContainers: number;
   activeProjects: number;
   projectsTotal: number;
+}
+
+/** What the user's `ai-limits --widget` command reports. Times in seconds. */
+export interface AiLimits {
+  services: {
+    name: string;
+    icon: string | null;
+    plan: string | null;
+    updatedAt: number | null;
+    failed: boolean;
+    limits: {
+      /** The models it covers, when a service counts them apart. */
+      group: string;
+      minutes: number | null;
+      usedPercent: number;
+      resetsAt: number | null;
+    }[];
+  }[];
+}
+
+/** A document changed in the last two weeks. */
+export interface RecentFile {
+  path: string;
+  name: string;
+  changedEpochSec: number;
 }
 
 export interface Snapshot {
@@ -319,6 +345,12 @@ export interface AppConfig {
   hiddenProjects: string[];
   projectOverrides: Record<string, ProjectOverride>;
   pinned: boolean;
+  desktopWidget: boolean;
+  limitsWidget: boolean;
+  studyWidget: boolean;
+  agentsWidget: boolean;
+  todoWidget: boolean;
+  automationsWidget: boolean;
   updateChannel: string;
   checkUpdates: boolean;
 }

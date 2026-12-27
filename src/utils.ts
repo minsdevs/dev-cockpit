@@ -1,4 +1,4 @@
-import type { ProjectView, Service, Container } from "./types";
+import type { Container, GitInfo, HealthLevel, ProjectView, Service } from "./types";
 
 export function fmtBytes(bytes: number | null): string {
   if (bytes == null || bytes <= 0) return "–";
@@ -26,6 +26,53 @@ export function fmtUptime(startedAtMs: number | null, nowMs: number): string {
   const d = Math.floor(s / 86400);
   const h = Math.floor((s % 86400) / 3600);
   return h > 0 ? `${d}d ${h}h` : `${d}d`;
+}
+
+/**
+ * What a running service's row says. A listening process is running even when
+ * nothing has checked its health, so only a measured problem changes the color.
+ */
+export function serviceState(s: Service): {
+  level: HealthLevel;
+  problem: string | null;
+  starting: boolean;
+} {
+  if (s.health.detail === "starting") return { level: "warn", problem: "Starting", starting: true };
+  if (s.health.level === "down") return { level: "down", problem: "Not responding", starting: false };
+  if (s.health.level === "warn") {
+    const status = s.health.httpStatus;
+    return { level: "warn", problem: status && status >= 400 ? `HTTP ${status}` : "Unstable", starting: false };
+  }
+  return { level: "ok", problem: null, starting: false };
+}
+
+export function containerState(c: Container): {
+  level: HealthLevel;
+  problem: string | null;
+  starting: boolean;
+} {
+  if (c.state !== "running") {
+    const word = c.state.charAt(0).toUpperCase() + c.state.slice(1);
+    return { level: "unknown", problem: word, starting: false };
+  }
+  if (c.health === "unhealthy") return { level: "down", problem: "Unhealthy", starting: false };
+  if (c.health === "starting") return { level: "warn", problem: "Starting", starting: true };
+  return { level: "ok", problem: null, starting: false };
+}
+
+/** Work that is not on the remote yet, in words. Empty when there is none. */
+export function gitChanges(git: GitInfo | null): string[] {
+  if (!git) return [];
+  return [
+    git.dirtyCount > 0 ? `${git.dirtyCount} changed` : "",
+    git.ahead > 0 ? `${git.ahead} to push` : "",
+    git.behind > 0 ? `${git.behind} to pull` : "",
+  ].filter(Boolean);
+}
+
+/** "1 container", "2 containers". */
+export function plural(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? "" : "s"}`;
 }
 
 export function relTime(epochSec: number, nowMs: number): string {

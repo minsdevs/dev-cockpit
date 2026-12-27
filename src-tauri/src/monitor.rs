@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::models::{GitInfo, HealthLevel, ServiceKind, Snapshot};
+use crate::models::{GitInfo, Health, HealthLevel, Service, ServiceKind, Snapshot};
 use crate::notify::Notifier;
 use crate::scan::docker::{self, ContainerStats, DockerState};
 use crate::scan::link::{self, LinkInput};
@@ -20,6 +20,27 @@ use crate::state::AppState;
 use crate::util::now_ms;
 
 const DOCKER_REPROBE_MS: u64 = 30_000;
+/// With the panel hidden only the tray count, alerts and the desktop widget
+/// need data, and none of them needs it every few seconds.
+const HIDDEN_POLL_FACTOR: u64 = 3;
+const HIDDEN_POLL_MAX_MS: u64 = 15_000;
+/// Opening the panel refreshes git info older than this.
+const GIT_FRESH_MS: u64 = 10_000;
+const GIT_PARALLEL: usize = 8;
+/// Probes between HTTP retries on a port that accepted but never spoke HTTP.
+const HTTP_RETRY_PROBES: u32 = 20;
+
+/// What we remember about one service between health probes.
+#[derive(Debug, Clone)]
+struct HealthTrack {
+    pid: Option<i32>,
+    checked_at: u64,
+    health: Health,
+    /// The peer has answered HTTP at least once.
+    speaks_http: bool,
+    /// Plain TCP probes left before HTTP is tried again.
+    http_retry_in: u32,
+}
 
 struct Core {
     procs: ProcScanner,
@@ -35,11 +56,11 @@ struct Core {
     last_hash: u64,
     seq: u64,
     last_tick_ms: u64,
+    /// Wait that was in force after the last tick.
+    last_interval_ms: u64,
     last_tray: String,
-    /// Per-service consecutive failure count for backoff.
-    health_failures: HashMap<String, u32>,
-    /// Per-service last check timestamp for backoff timing.
-    health_last_check: HashMap<String, u64>,
+    /// Service id -> last health probe.
+    health: HashMap<String, HealthTrack>,
 }
 
 pub fn spawn(app: AppHandle) {
@@ -61,9 +82,9 @@ async fn run(app: AppHandle) {
         last_hash: 0,
         seq: 0,
         last_tick_ms: 0,
+        last_interval_ms: 0,
         last_tray: String::from("\u{0}"), // force first tray update
-        health_failures: HashMap::new(),
-        health_last_check: HashMap::new(),
+        health: HashMap::new(),
     };
 
     loop {
@@ -80,13 +101,14 @@ async fn run(app: AppHandle) {
         let now = now_ms();
         // Sleep/wake or long stall → resync cycle (no "stopped" alerts).
         let resync = core.last_tick_ms > 0
-            && now.saturating_sub(core.last_tick_ms) > cfg.poll_interval_ms * 3 + 2000;
+            && now.saturating_sub(core.last_tick_ms) > core.last_interval_ms * 3 + 2000;
 
         tick(&app, &mut core, &cfg, now, resync).await;
 
         core.last_tick_ms = now;
+        core.last_interval_ms = poll_interval_ms(cfg.poll_interval_ms, panel_visible(&app));
         let state = app.state::<AppState>();
-        let budget = Duration::from_millis(cfg.poll_interval_ms).saturating_sub(t0.elapsed());
+        let budget = Duration::from_millis(core.last_interval_ms).saturating_sub(t0.elapsed());
         tokio::select! {
             _ = tokio::time::sleep(budget) => {},
             _ = state.scan_trigger.notified() => {
@@ -94,6 +116,20 @@ async fn run(app: AppHandle) {
                 tokio::time::sleep(Duration::from_millis(180)).await;
             }
         }
+    }
+}
+
+fn panel_visible(app: &AppHandle) -> bool {
+    app.get_webview_window("main")
+        .and_then(|win| win.is_visible().ok())
+        .unwrap_or(true)
+}
+
+fn poll_interval_ms(configured: u64, visible: bool) -> u64 {
+    if visible {
+        configured
+    } else {
+        configured.max((configured * HIDDEN_POLL_FACTOR).min(HIDDEN_POLL_MAX_MS))
     }
 }
 
@@ -105,7 +141,7 @@ async fn tick(
     resync: bool,
 ) {
     let state = app.state::<AppState>();
-    let mut errors: Vec<String> = Vec::new();
+    let mut errors: Vec<String> = state.startup_notice.iter().cloned().collect();
 
     // ---- 1. project discovery (slow cadence) ----
     let discovery_due = core.discovered_at == 0
@@ -218,7 +254,10 @@ async fn tick(
             cfg.git_interval_ms * 6
         };
         let due = match core.git_cache.get(&p.path) {
-            Some((_, at)) => now.saturating_sub(*at) > interval || force_git,
+            Some((_, at)) => {
+                let age = now.saturating_sub(*at);
+                age > interval || (force_git && age > GIT_FRESH_MS)
+            }
             None => true,
         };
         if due {
@@ -228,9 +267,10 @@ async fn tick(
             break;
         }
     }
-    if !due_git.is_empty() {
-        let handles: Vec<_> = due_git
-            .into_iter()
+    for batch in due_git.chunks(GIT_PARALLEL) {
+        let handles: Vec<_> = batch
+            .iter()
+            .cloned()
             .map(|path| {
                 tauri::async_runtime::spawn_blocking(move || {
                     let info = git::collect(&path);
@@ -274,14 +314,7 @@ async fn tick(
     });
 
     // ---- 7. health checks (parallel, bounded by service count) ----
-    run_health_checks(
-        &mut snap,
-        cfg,
-        now,
-        &mut core.health_failures,
-        &mut core.health_last_check,
-    )
-    .await;
+    run_health_checks(&mut snap, cfg, now, &mut core.health).await;
 
     snap.scan_ms = now_ms().saturating_sub(now);
 
@@ -339,34 +372,27 @@ fn round_mem(bytes: u64) -> u64 {
 
 /// TCP + HTTP probes for every running service with a port.
 /// Protocol selection: per-service config > auto (is_http flag) > TCP-only default.
-/// Implements exponential backoff on repeated failures.
+/// Implements exponential backoff on repeated failures; a service that is not
+/// due keeps its last result.
 async fn run_health_checks(
     snap: &mut Snapshot,
     cfg: &crate::models::AppConfig,
     now: u64,
-    failures: &mut HashMap<String, u32>,
-    last_check: &mut HashMap<String, u64>,
+    tracks: &mut HashMap<String, HealthTrack>,
 ) {
     struct Check {
         id: String,
+        pid: Option<i32>,
         port: u16,
-        method: String,
+        method: &'static str,
+        /// HTTP was guessed, not asked for by the user.
+        guessed_http: bool,
         http_method: String,
         http_path: String,
         expected_status: Vec<u16>,
-        prev_failures: u32,
     }
-    let base_interval = cfg.poll_interval_ms;
     let mut checks: Vec<Check> = Vec::new();
-    for s in snap
-        .projects
-        .iter()
-        .flat_map(|p| p.services.iter())
-        .chain(snap.orphan_services.iter())
-    {
-        if s.kind != ServiceKind::Process {
-            continue;
-        }
+    for s in process_services(snap) {
         let Some(port) = s.first_port() else { continue };
 
         // Resolve health check config from project overrides
@@ -403,38 +429,33 @@ async fn run_health_checks(
             }
         }
 
-        // Resolve "auto" → actual method based on is_http flag
-        let resolved = health::resolve_method(&method, s.is_http);
-        let effective_method = resolved.to_string();
-
-        // Check backoff: skip if not due yet
-        // Use per-service interval override if set (> 0), else global poll_interval_ms
-        let prev_failures = failures.get(&s.id).copied().unwrap_or(0);
-        let multiplier = health::backoff_multiplier(prev_failures) as u64;
-        let svc_base = if service_interval_ms > 0 {
-            service_interval_ms
-        } else {
-            base_interval
-        };
-        let effective_interval = svc_base * multiplier;
-        if let Some(&last) = last_check.get(&s.id) {
-            if now.saturating_sub(last) < effective_interval {
-                continue; // skip, still in backoff
+        // A new pid is a new service: forget what the old process did.
+        let track = tracks.get(&s.id).filter(|t| t.pid == s.pid);
+        if let Some(t) = track {
+            let base = if service_interval_ms > 0 {
+                service_interval_ms
+            } else {
+                cfg.poll_interval_ms
+            };
+            let backoff = health::backoff_multiplier(t.health.consecutive_failures) as u64;
+            if now.saturating_sub(t.checked_at) < base * backoff {
+                continue;
             }
         }
 
+        let guessing = !matches!(method.as_str(), "http" | "tcp" | "none");
+        let try_http = s.is_http && cfg.http_health && track.is_none_or(|t| t.http_retry_in == 0);
+        let resolved = health::resolve_method(&method, try_http);
         checks.push(Check {
             id: s.id.clone(),
+            pid: s.pid,
             port,
-            method: effective_method,
+            method: resolved,
+            guessed_http: guessing && resolved == "http",
             http_method,
             http_path,
             expected_status,
-            prev_failures,
         });
-    }
-    if checks.is_empty() {
-        return;
     }
     let handles: Vec<_> = checks
         .into_iter()
@@ -442,74 +463,94 @@ async fn run_health_checks(
             tauri::async_runtime::spawn_blocking(move || {
                 let result = health::check_service(
                     c.port,
-                    &c.method,
+                    c.method,
                     &c.http_method,
                     &c.http_path,
                     &c.expected_status,
                 );
-                (c.id, result, c.prev_failures)
+                (c.id, c.pid, c.guessed_http, result)
             })
         })
         .collect();
-    let mut results: HashMap<String, (health::HealthResult, u32)> = HashMap::new();
     for h in handles {
-        if let Ok((id, result, prev)) = h.await {
-            results.insert(id, (result, prev));
+        if let Ok((id, pid, guessed_http, result)) = h.await {
+            let prev = tracks.remove(&id).filter(|t| t.pid == pid);
+            tracks.insert(id, settle(prev, pid, guessed_http, result, now));
         }
     }
-    // Apply results to the snapshot and update backoff state
-    let apply = |s: &mut crate::models::Service,
-                 failures: &mut HashMap<String, u32>,
-                 last_check_map: &mut HashMap<String, u64>| {
-        if let Some((result, _prev)) = results.get(&s.id) {
-            last_check_map.insert(s.id.clone(), now);
 
-            let has_failure = result.failure_reason.is_some();
-            let consecutive = if has_failure {
-                let n = failures.entry(s.id.clone()).or_insert(0);
-                *n = n.saturating_add(1);
-                *n
-            } else {
-                failures.remove(&s.id);
-                0
-            };
-
-            let level = if !result.tcp_ok {
-                HealthLevel::Down
-            } else if result.failure_reason.is_some() {
-                HealthLevel::Warn
-            } else {
-                HealthLevel::Ok
-            };
-
-            s.health = crate::models::Health {
-                tcp: Some(result.tcp_ok),
-                http_status: result.http_status,
-                level: Some(level),
-                detail: result.failure_reason.clone(),
-                consecutive_failures: consecutive,
-                check_method: Some(result.method_used.to_string()),
-            };
+    let mut active_ids: HashSet<String> = HashSet::new();
+    for s in process_services_mut(snap) {
+        if let Some(t) = tracks.get(&s.id).filter(|t| t.pid == s.pid) {
+            s.health = t.health.clone();
         }
-    };
-    for p in snap.projects.iter_mut() {
-        for s in p.services.iter_mut() {
-            apply(s, failures, last_check);
-        }
+        active_ids.insert(s.id.clone());
     }
-    for s in snap.orphan_services.iter_mut() {
-        apply(s, failures, last_check);
-    }
-    // Prune stale entries (services that no longer exist)
-    let active_ids: HashSet<String> = snap
-        .projects
+    tracks.retain(|id, _| active_ids.contains(id));
+}
+
+fn process_services(snap: &Snapshot) -> impl Iterator<Item = &Service> {
+    snap.projects
         .iter()
         .flat_map(|p| p.services.iter())
         .chain(snap.orphan_services.iter())
-        .map(|s| s.id.clone())
-        .collect();
-    failures.retain(|k, _| active_ids.contains(k));
-    last_check.retain(|k, _| active_ids.contains(k));
+        .filter(|s| s.kind == ServiceKind::Process)
+}
+
+fn process_services_mut(snap: &mut Snapshot) -> impl Iterator<Item = &mut Service> {
+    snap.projects
+        .iter_mut()
+        .flat_map(|p| p.services.iter_mut())
+        .chain(snap.orphan_services.iter_mut())
+        .filter(|s| s.kind == ServiceKind::Process)
+}
+
+/// Fold one probe result into what we know about the service.
+fn settle(
+    prev: Option<HealthTrack>,
+    pid: Option<i32>,
+    guessed_http: bool,
+    mut result: health::HealthResult,
+    now: u64,
+) -> HealthTrack {
+    let speaks_http = result.http_status.is_some() || prev.as_ref().is_some_and(|t| t.speaks_http);
+    let mut http_retry_in = prev
+        .as_ref()
+        .map_or(0, |t| t.http_retry_in.saturating_sub(1));
+    if guessed_http && result.tcp_ok && !speaks_http {
+        // The port works and we only assumed HTTP, so silence is no fault.
+        // A slow starter may still turn out to be a web server: retry later.
+        result.failure_reason = None;
+        result.method_used = "tcp";
+        http_retry_in = HTTP_RETRY_PROBES;
+    }
+    let failed = result.failure_reason.is_some();
+    let level = if !result.tcp_ok {
+        HealthLevel::Down
+    } else if failed {
+        HealthLevel::Warn
+    } else {
+        HealthLevel::Ok
+    };
+    let failures = prev.map_or(0, |t| t.health.consecutive_failures);
+    HealthTrack {
+        pid,
+        checked_at: now,
+        health: Health {
+            tcp: Some(result.tcp_ok),
+            http_status: result.http_status,
+            level: Some(level),
+            detail: result.failure_reason,
+            consecutive_failures: if failed {
+                failures.saturating_add(1)
+            } else {
+                0
+            },
+            check_method: Some(result.method_used.to_string()),
+        },
+        speaks_http,
+        http_retry_in,
+    }
 }
 
 fn update_tray(app: &AppHandle, core: &mut Core, snap: &Snapshot) {
@@ -530,11 +571,66 @@ fn update_tray(app: &AppHandle, core: &mut Core, snap: &Snapshot) {
             format!(" · {} conflict(s)", snap.conflicts.len())
         }
     );
-    if core.last_tray != title {
-        core.last_tray = title.clone();
+    let shown = format!("{title}\n{tooltip}");
+    if core.last_tray != shown {
+        core.last_tray = shown;
         if let Some(tray) = app.tray_by_id("main-tray") {
             let _ = tray.set_title(Some(title.as_str()));
             let _ = tray.set_tooltip(Some(tooltip.as_str()));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn probe(tcp_ok: bool, status: Option<u16>, reason: Option<&str>) -> health::HealthResult {
+        health::HealthResult {
+            tcp_ok,
+            http_status: status,
+            method_used: "http",
+            failure_reason: reason.map(String::from),
+        }
+    }
+
+    #[test]
+    fn hidden_panel_polls_slower_within_bounds() {
+        assert_eq!(poll_interval_ms(3000, true), 3000);
+        assert_eq!(poll_interval_ms(3000, false), 9000);
+        assert_eq!(poll_interval_ms(10_000, false), 15_000);
+        assert_eq!(poll_interval_ms(60_000, false), 60_000);
+    }
+
+    #[test]
+    fn silent_port_counts_as_tcp_when_http_was_a_guess() {
+        let t = settle(None, Some(1), true, probe(true, None, Some("no HTTP")), 5);
+        assert_eq!(t.health.level, Some(HealthLevel::Ok));
+        assert_eq!(t.health.check_method.as_deref(), Some("tcp"));
+        assert_eq!(t.http_retry_in, HTTP_RETRY_PROBES);
+        // Each plain TCP probe brings the next HTTP attempt closer.
+        let t = settle(Some(t), Some(1), false, probe(true, None, None), 6);
+        assert_eq!(t.http_retry_in, HTTP_RETRY_PROBES - 1);
+    }
+
+    #[test]
+    fn silence_is_a_warning_when_http_is_known_or_configured() {
+        let web = settle(None, Some(1), true, probe(true, Some(200), None), 5);
+        assert!(web.speaks_http);
+        let hung = settle(Some(web), Some(1), true, probe(true, None, Some("x")), 6);
+        assert_eq!(hung.health.level, Some(HealthLevel::Warn));
+        assert_eq!(hung.health.consecutive_failures, 1);
+        let configured = settle(None, Some(1), false, probe(true, None, Some("x")), 5);
+        assert_eq!(configured.health.level, Some(HealthLevel::Warn));
+    }
+
+    #[test]
+    fn failures_add_up_and_reset() {
+        let one = settle(None, Some(1), true, probe(false, None, Some("x")), 5);
+        assert_eq!(one.health.level, Some(HealthLevel::Down));
+        let two = settle(Some(one), Some(1), true, probe(false, None, Some("x")), 6);
+        assert_eq!(two.health.consecutive_failures, 2);
+        let ok = settle(Some(two), Some(1), true, probe(true, Some(200), None), 7);
+        assert_eq!(ok.health.consecutive_failures, 0);
     }
 }

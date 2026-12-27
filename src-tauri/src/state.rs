@@ -36,6 +36,8 @@ pub struct AppState {
     pub recovery_records: Mutex<Vec<RecoveryRecord>>,
     pub logs: LogRegistry,
     pub timeline: TimelineRegistry,
+    /// Problem found while starting up, shown with the scan errors.
+    pub startup_notice: Option<String>,
     /// Notification suppression after user-initiated actions: key -> expiry.
     recent_actions: Mutex<HashMap<String, u64>>,
     pub paused: AtomicBool,
@@ -50,7 +52,7 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(config: AppConfig) -> Self {
+    pub fn new(config: AppConfig, startup_notice: Option<String>) -> Self {
         let (recovered, recovery_records) = crate::session::recover();
         let managed = recovered
             .into_iter()
@@ -63,6 +65,7 @@ impl AppState {
             recovery_records: Mutex::new(recovery_records),
             logs: LogRegistry::new(),
             timeline: TimelineRegistry::new(),
+            startup_notice,
             recent_actions: Mutex::new(HashMap::new()),
             paused: AtomicBool::new(false),
             scan_trigger: tokio::sync::Notify::new(),
