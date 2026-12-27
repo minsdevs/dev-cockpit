@@ -40,6 +40,43 @@ struct HealthTrack {
     speaks_http: bool,
     /// Plain TCP probes left before HTTP is tried again.
     http_retry_in: u32,
+    page: PageSearch,
+}
+
+/// Which port has a web page. Asked until one is found, less and less often:
+/// a dev server may need a while, and an API never has one.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct PageSearch {
+    port: Option<u16>,
+    /// Probes left before it is asked again.
+    retry_in: u32,
+    /// How many to skip after the next miss.
+    pause: u32,
+}
+
+impl PageSearch {
+    fn due(&self) -> bool {
+        self.port.is_none() && self.retry_in == 0
+    }
+
+    /// `asked` is `None` when this probe did not ask.
+    fn next(self, asked: Option<Option<u16>>) -> Self {
+        match asked {
+            None => Self {
+                retry_in: self.retry_in.saturating_sub(1),
+                ..self
+            },
+            Some(Some(port)) => Self {
+                port: Some(port),
+                ..Self::default()
+            },
+            Some(None) => Self {
+                port: None,
+                retry_in: self.pause,
+                pause: (self.pause * 2 + 1).min(HTTP_RETRY_PROBES),
+            },
+        }
+    }
 }
 
 struct Core {
@@ -390,8 +427,12 @@ async fn run_health_checks(
         http_method: String,
         http_path: String,
         expected_status: Vec<u16>,
+        /// Look for a web page on these ports.
+        page_ports: Vec<u16>,
     }
     let mut checks: Vec<Check> = Vec::new();
+    // HTTP is switched off for these, so whether there is a page is not known.
+    let mut unasked: HashSet<String> = HashSet::new();
     for s in process_services(snap) {
         let Some(port) = s.first_port() else { continue };
 
@@ -429,6 +470,12 @@ async fn run_health_checks(
             }
         }
 
+        let web = s.is_http || method == "http";
+        let may_ask = cfg.http_health && !matches!(method.as_str(), "tcp" | "none");
+        if web && !may_ask {
+            unasked.insert(s.id.clone());
+        }
+
         // A new pid is a new service: forget what the old process did.
         let track = tracks.get(&s.id).filter(|t| t.pid == s.pid);
         if let Some(t) = track {
@@ -455,6 +502,11 @@ async fn run_health_checks(
             http_method,
             http_path,
             expected_status,
+            page_ports: if web && may_ask && track.is_none_or(|t| t.page.due()) {
+                s.ports.clone()
+            } else {
+                Vec::new()
+            },
         });
     }
     let handles: Vec<_> = checks
@@ -468,14 +520,20 @@ async fn run_health_checks(
                     &c.http_path,
                     &c.expected_status,
                 );
-                (c.id, c.pid, c.guessed_http, result)
+                let page = (result.tcp_ok && !c.page_ports.is_empty())
+                    .then(|| health::page_port(&c.page_ports));
+                (c.id, c.pid, c.guessed_http, result, page)
             })
         })
         .collect();
     for h in handles {
-        if let Ok((id, pid, guessed_http, result)) = h.await {
+        if let Ok((id, pid, guessed_http, result, page)) = h.await {
             let prev = tracks.remove(&id).filter(|t| t.pid == pid);
-            tracks.insert(id, settle(prev, pid, guessed_http, result, now));
+            let page = prev.as_ref().map(|t| t.page).unwrap_or_default().next(page);
+            let mut track = settle(prev, pid, guessed_http, result, now);
+            track.health.page_port = page.port;
+            track.page = page;
+            tracks.insert(id, track);
         }
     }
 
@@ -483,6 +541,9 @@ async fn run_health_checks(
     for s in process_services_mut(snap) {
         if let Some(t) = tracks.get(&s.id).filter(|t| t.pid == s.pid) {
             s.health = t.health.clone();
+        }
+        if unasked.contains(&s.id) {
+            s.health.page_port = s.first_port();
         }
         active_ids.insert(s.id.clone());
     }
@@ -547,9 +608,11 @@ fn settle(
                 0
             },
             check_method: Some(result.method_used.to_string()),
+            page_port: None,
         },
         speaks_http,
         http_retry_in,
+        page: PageSearch::default(),
     }
 }
 
@@ -592,6 +655,27 @@ mod tests {
             method_used: "http",
             failure_reason: reason.map(String::from),
         }
+    }
+
+    #[test]
+    fn a_page_is_looked_for_less_and_less_often_and_then_kept() {
+        let mut p = PageSearch::default();
+        let mut asked = Vec::new();
+        for probe in 0..60 {
+            let ask = p.due();
+            if ask {
+                asked.push(probe);
+            }
+            p = p.next(ask.then_some(None));
+        }
+        assert_eq!(asked[..5], [0, 1, 3, 7, 15]);
+        assert!(asked
+            .windows(2)
+            .all(|w| w[1] - w[0] <= HTTP_RETRY_PROBES as i32 + 1));
+        let found = p.next(Some(Some(5173)));
+        assert_eq!(found.port, Some(5173));
+        assert!(!found.due());
+        assert_eq!(found.next(None).port, Some(5173));
     }
 
     #[test]

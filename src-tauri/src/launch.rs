@@ -25,6 +25,9 @@ pub struct LaunchTarget {
     pub installed: bool,
     pub is_default: bool,
     pub detail: String,
+    /// Known to show something in a browser.
+    #[serde(skip)]
+    page: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -65,7 +68,8 @@ pub fn targets(state: &AppState, project_path: &str) -> Result<Vec<LaunchTarget>
                 label: format!("{} · localhost:{}", service.name, port),
                 kind: "web".into(),
                 service_id: Some(service.name.clone()),
-                url: Some(format!("http://127.0.0.1:{port}{safe_path}")),
+                // Not 127.0.0.1: some dev servers listen on ::1 only.
+                url: Some(format!("http://localhost:{port}{safe_path}")),
                 path: None,
                 ready,
                 installed: true,
@@ -75,6 +79,7 @@ pub fn targets(state: &AppState, project_path: &str) -> Result<Vec<LaunchTarget>
                 } else {
                     "Waiting for a healthy service.".into()
                 },
+                page: service.health.page_port == Some(*port),
             });
         }
     }
@@ -97,6 +102,7 @@ pub fn targets(state: &AppState, project_path: &str) -> Result<Vec<LaunchTarget>
             } else {
                 "Install Android Studio from developer.android.com/studio, then retry.".into()
             },
+            page: false,
         });
     }
 
@@ -125,6 +131,7 @@ pub fn targets(state: &AppState, project_path: &str) -> Result<Vec<LaunchTarget>
             } else {
                 "Install Xcode from the Mac App Store, then retry.".into()
             },
+            page: false,
         });
     }
     Ok(out)
@@ -135,7 +142,10 @@ pub fn choose_target(
     project_path: &str,
     requested: Option<&str>,
 ) -> Result<LaunchTarget, String> {
-    let list = targets(state, project_path)?;
+    choose(targets(state, project_path)?, requested)
+}
+
+fn choose(list: Vec<LaunchTarget>, requested: Option<&str>) -> Result<LaunchTarget, String> {
     if let Some(id) = requested {
         return list
             .into_iter()
@@ -152,6 +162,11 @@ pub fn choose_target(
         .collect();
     if healthy_web.len() == 1 {
         return Ok(healthy_web[0].clone());
+    }
+    // A web app next to its API: the one with a page is meant.
+    let mut pages = healthy_web.iter().filter(|t| t.page);
+    if let (Some(only), None) = (pages.next(), pages.next()) {
+        return Ok(only.clone());
     }
     let ide: Vec<_> = list.iter().filter(|t| t.kind != "web").cloned().collect();
     if healthy_web.is_empty() && ide.len() == 1 {
@@ -337,6 +352,34 @@ fn ios_targets(root: &Path) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_only_page_is_chosen_among_web_services() {
+        let web = |id: &str, page: bool| LaunchTarget {
+            id: id.into(),
+            label: id.into(),
+            kind: "web".into(),
+            service_id: None,
+            url: None,
+            path: None,
+            ready: true,
+            installed: true,
+            is_default: false,
+            detail: String::new(),
+            page,
+        };
+        let id = |list: Vec<LaunchTarget>| choose(list, None).map(|t| t.id).ok();
+        assert_eq!(
+            id(vec![web("api", false), web("app", true)]),
+            Some("app".into())
+        );
+        assert_eq!(id(vec![web("a", true), web("b", true)]), None);
+        assert_eq!(id(vec![web("a", false), web("b", false)]), None);
+        assert_eq!(id(vec![web("api", false)]), Some("api".into()));
+        let mut saved = web("api", false);
+        saved.is_default = true;
+        assert_eq!(id(vec![web("app", true), saved]), Some("api".into()));
+    }
+
     #[test]
     fn web_paths_are_local_only() {
         assert_eq!(normalize_web_path("/docs").unwrap(), "/docs");

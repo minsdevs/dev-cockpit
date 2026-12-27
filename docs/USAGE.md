@@ -80,7 +80,7 @@ There are six, each turned on in **Settings** or **Tray → Desktop Widgets**. T
 
 - It lists everything, without a maximum: what is running (problems first) and other open ports by program. If the list is longer than the screen, it scrolls.
 - **Settings → Other open ports** also hides that column here.
-- Click it, or **Open panel**, to open the panel. **Open** opens the project's web address.
+- Click it, or **Open panel**, to open the panel. **Open** appears only for a port with something to show in a browser, and opens it in your default browser.
 
 #### AI limits
 

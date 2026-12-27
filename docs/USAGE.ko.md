@@ -80,7 +80,7 @@ src-tauri/target/release/bundle/macos/Dev Cockpit.app
 
 - 개수 제한 없이 모두 보여 줍니다. 실행 중인 것(문제 있는 것부터)과 그 밖에 열린 포트(프로그램별)입니다. 화면보다 길면 스크롤됩니다.
 - **Settings → Other open ports**를 끄면 위젯에서도 그 칸이 사라집니다.
-- 위젯이나 **Open panel**을 클릭하면 패널이 열립니다. **Open**은 프로젝트의 웹 주소를 엽니다.
+- 위젯이나 **Open panel**을 클릭하면 패널이 열립니다. **Open**은 브라우저에서 볼 화면이 있는 포트에만 나오고, 기본 브라우저로 엽니다.
 
 #### AI limits
 

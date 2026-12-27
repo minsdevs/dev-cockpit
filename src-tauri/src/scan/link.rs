@@ -216,13 +216,15 @@ pub fn assemble(input: LinkInput<'_>) -> Snapshot {
 
         let det = detect::from_process(&name, &cmd_full);
         let project = cwd.as_deref().and_then(find_project);
-        let noise = det.is_none() && project.is_none() || detect::is_noise(&name);
+        let helper = detect::helper_of_noise(&name, &cmd_full).filter(|_| project.is_none());
+        let noise = detect::is_noise(&name)
+            || helper.is_some()
+            || project.is_none() && det.as_ref().is_none_or(|d| detect::is_build_daemon(d.key));
 
         // Sub-package naming: a process whose cwd is a workspace package dir
         // gets that package's name ("web", "api"…).
-        let mut display = det
-            .as_ref()
-            .map(|d| d.label.to_string())
+        let mut display = helper
+            .or_else(|| det.as_ref().map(|d| d.label.to_string()))
             .unwrap_or_else(|| name.clone());
         let mut fw_key = det.as_ref().map(|d| d.key.to_string());
         let mut fw_label = det.as_ref().map(|d| d.label.to_string());
@@ -405,6 +407,7 @@ pub fn assemble(input: LinkInput<'_>) -> Snapshot {
                         detail: Some("starting".into()),
                         consecutive_failures: 0,
                         check_method: None,
+                        page_port: None,
                     },
                     managed: true,
                     managed_id: Some(m.id.clone()),
@@ -878,6 +881,34 @@ mod tests {
         assert_eq!(snap.other_listeners.len(), 1);
         assert_eq!(snap.other_listeners[0].pid, Some(200));
         assert!(snap.conflicts.is_empty());
+    }
+
+    #[test]
+    fn app_helpers_and_build_daemons_are_not_dev_services() {
+        let listeners = vec![
+            listener(1, "node", 7265, "127.0.0.1:7265"),
+            listener(2, "java", 52149, "127.0.0.1:52149"),
+            listener(3, "node", 4000, "127.0.0.1:4000"),
+        ];
+        let gradle = "/jdk/bin/java -cp x org.gradle.launcher.daemon.bootstrap.GradleDaemon 9.2";
+        let mut procs = HashMap::new();
+        procs.insert(1, proc_info(1, "node", "Raycast Backend HOME=/u", "/"));
+        procs.insert(2, proc_info(2, "java", gradle, "/u/.gradle/daemon/9.2"));
+        procs.insert(3, proc_info(3, "node", "node server.js", "/u/tmp"));
+        let snap = assemble(LinkInput {
+            listeners: &listeners,
+            procs: &procs,
+            docker: &DockerState::default(),
+            projects: &[],
+            git: &HashMap::new(),
+            config: &AppConfig::default(),
+            managed: &[],
+            self_pid: 99,
+            errors: vec![],
+        });
+        let names = |l: &[Service]| l.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&snap.orphan_services), ["Node.js"]);
+        assert_eq!(names(&snap.other_listeners), ["Raycast", "Gradle daemon"]);
     }
 
     #[test]

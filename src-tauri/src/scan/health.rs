@@ -8,7 +8,7 @@
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const TCP_TIMEOUT: Duration = Duration::from_millis(400);
 const HTTP_TIMEOUT: Duration = Duration::from_millis(900);
@@ -155,6 +155,71 @@ pub fn backoff_multiplier(consecutive_failures: u32) -> u32 {
     }
 }
 
+/// Ports of one service that are asked for a web page.
+const PAGE_PORTS: usize = 3;
+const PAGE_HEAD: usize = 8 * 1024;
+
+/// The first of these ports that has a web page at `/`.
+pub fn page_port(ports: &[u16]) -> Option<u16> {
+    ports
+        .iter()
+        .copied()
+        .take(PAGE_PORTS)
+        .find(|port| response_head(*port).is_some_and(|head| is_page(&head)))
+}
+
+/// Everything before the body of what a browser would get.
+fn response_head(port: u16) -> Option<String> {
+    let mut stream = connect(port)?;
+    let deadline = Instant::now() + HTTP_TIMEOUT;
+    stream.set_write_timeout(Some(HTTP_TIMEOUT)).ok()?;
+    let req = format!(
+        "GET / HTTP/1.1\r\nHost: localhost:{port}\r\nUser-Agent: dev-cockpit\r\nAccept: text/html\r\nConnection: close\r\n\r\n"
+    );
+    stream.write_all(req.as_bytes()).ok()?;
+    let mut head = Vec::new();
+    let mut buf = [0u8; 1024];
+    while head.len() < PAGE_HEAD {
+        let left = deadline.checked_duration_since(Instant::now())?;
+        // Zero would mean no timeout at all.
+        stream
+            .set_read_timeout(Some(left.max(Duration::from_millis(1))))
+            .ok()?;
+        let n = stream.read(&mut buf).ok()?;
+        head.extend_from_slice(&buf[..n]);
+        if let Some(end) = head.windows(4).position(|w| w == b"\r\n\r\n") {
+            head.truncate(end);
+            break;
+        }
+        if n == 0 {
+            break;
+        }
+    }
+    Some(String::from_utf8_lossy(&head).into_owned())
+}
+
+/// HTML, also when it asks to sign in or shows the error of a dev server, or a
+/// redirect to somewhere else.
+fn is_page(head: &str) -> bool {
+    let Some(status) = parse_status_line(head.as_bytes()) else {
+        return false;
+    };
+    let header = |name: &str| {
+        head.lines().skip(1).find_map(|line| {
+            let (key, value) = line.split_once(':')?;
+            key.trim()
+                .eq_ignore_ascii_case(name)
+                .then(|| value.trim().to_ascii_lowercase())
+        })
+    };
+    match status {
+        301 | 302 | 303 | 307 | 308 => header("location").is_some(),
+        200..=299 | 401 | 500..=599 => header("content-type")
+            .is_some_and(|t| t.starts_with("text/html") || t.starts_with("application/xhtml")),
+        _ => false,
+    }
+}
+
 pub fn parse_status_line(buf: &[u8]) -> Option<u16> {
     let text = std::str::from_utf8(buf).ok()?;
     let line = text.lines().next()?;
@@ -191,6 +256,56 @@ mod tests {
         assert!(tcp_check(port));
         assert_eq!(http_check(port), Some(204));
         assert!(!tcp_check(1));
+    }
+
+    #[test]
+    fn a_page_is_html_or_a_redirect() {
+        let page = |head: &str| is_page(&head.replace('\n', "\r\n"));
+        assert!(page(
+            "HTTP/1.1 200 OK\nContent-Type: text/html; charset=utf-8"
+        ));
+        assert!(page("HTTP/1.1 200 OK\nDate: x\ncontent-type:TEXT/HTML"));
+        assert!(page("HTTP/1.1 307 Temporary Redirect\nLocation: /ko"));
+        assert!(page("HTTP/1.1 401 Unauthorized\nContent-Type: text/html"));
+        assert!(page("HTTP/1.1 500 Error\nContent-Type: text/html"));
+        for not in [
+            "HTTP/1.1 426 Upgrade Required\nContent-Type: text/plain",
+            "HTTP/1.1 200 OK\nContent-Type: application/json",
+            "HTTP/1.1 404 Not Found\nContent-Type: text/html",
+            "HTTP/1.1 204 No Content",
+            "HTTP/1.1 304 Not Modified",
+            "SSH-2.0-OpenSSH",
+            "",
+        ] {
+            assert!(!page(not), "{not}");
+        }
+    }
+
+    #[test]
+    fn finds_the_port_with_the_page() {
+        fn serve(parts: &'static [&'static str]) -> u16 {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            std::thread::spawn(move || {
+                while let Ok((mut sock, _)) = listener.accept() {
+                    let _ = sock.read(&mut [0u8; 1024]);
+                    for part in parts {
+                        let _ = sock.write_all(part.as_bytes());
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                }
+            });
+            port
+        }
+        let socket = serve(&["HTTP/1.1 426 Upgrade Required\r\n\r\nUpgrade Required"]);
+        // The headers may arrive in pieces.
+        let web = serve(&[
+            "HTTP/1.1 200 OK\r\nX: y\r\n",
+            "Content-Type: text/html\r\n\r\n<p>",
+        ]);
+        assert_eq!(page_port(&[socket, web]), Some(web));
+        assert_eq!(page_port(&[socket]), None);
+        assert_eq!(page_port(&[]), None);
     }
 
     #[test]
