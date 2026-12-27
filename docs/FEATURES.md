@@ -84,7 +84,7 @@ At next launch:
 - Native/dev notifications with cooldown, startup and sleep/wake grace.
 - Optional desktop widget: every running service, open port and problem.
 - Optional AI limits widget: used share and reset time per plan and period, from the user's own `ai-limits` command.
-- Optional AI sessions widget: Claude Code and Codex sessions that wait, failed, work or are done.
+- Optional AI sessions widget: Claude Code, Codex and Antigravity sessions that wait, failed, work or are done.
 - Optional study and to-do widgets: lists from `study.json` and `todo.json`, ticks kept apart, links to web pages and apps.
 - Optional automations widget: background jobs from `automations.json` that failed, are late, run or are OK, with the time of the last success and the log one click away.
 - Menu-bar count/tooltip, pin, single instance, themes, launch-at-login.

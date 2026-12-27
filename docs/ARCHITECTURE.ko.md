@@ -51,7 +51,7 @@ Tauri v2, Rust 2021, React 19, strict TypeScript와 CSS를 사용합니다. 루�
 | `ai_limits.rs` | 사용자의 `~/.local/bin/ai-limits --widget`을 실행하고 JSON을 검사합니다. AI 서비스에 직접 묻지 않고 인증 정보도 읽지 않습니다. |
 | `checks.rs` | 다른 도구가 쓴 목록(`<name>.json`), 사용자의 체크(`<name>-done.json`), 목록에 있는 링크 열기. |
 | `study.rs`, `todo.rs` | `checks.rs` 위의 공부 계획과 할 일 목록. |
-| `agents.rs` | `~/.claude`와 `~/.codex`의 상태 파일로 본 Claude Code와 Codex 세션 상태. 대화 내용은 화면으로 보내지 않습니다. |
+| `agents.rs` | `~/.claude`, `~/.codex`, `~/.gemini`의 상태 파일로 본 Claude Code, Codex, Antigravity 세션 상태. 대화 내용은 화면으로 보내지 않습니다. |
 | `automations.rs` | `automations.json` 목록을 검사하고, 작업마다 launchd에 상태를 묻고(`launchctl print`에서 state·runs·마지막 종료만 남김) 성공 파일의 날짜를 읽습니다. 상태 판단은 `src/automations.ts`가 합니다. 목록에 있는 로그만 열고 경로는 화면으로 보내지 않습니다. |
 | `widget.rs` | 바탕화면 위젯 창들: 바탕화면 아이콘 바로 위 층, 모든 Space, 내용에 맞춘 높이, 저장된 위치(`<label>.json`). |
 | `notify.rs`, `state.rs`, `commands.rs`, `lib.rs` | 알림, 공유 상태, IPC wrapper, app/tray/plugin wiring. |

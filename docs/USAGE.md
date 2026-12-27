@@ -98,7 +98,7 @@ Only `name`, `limits` and `usedPercent` are required. Times are seconds since 19
 
 #### AI sessions
 
-Claude Code and Codex sessions on this Mac: which one waits for you, which failed, which is still working and for how long, and which are done. It reads the state files those tools keep in `~/.claude` and `~/.codex`, and never what was said in a session. Codex does not note that it waits for a permission: such a session shows as working, and as waiting after an hour without news.
+Claude Code, Codex and Antigravity sessions on this Mac: which one waits for you, which failed, which is still working and for how long, and which are done. It reads the state files those tools keep in `~/.claude`, `~/.codex` and `~/.gemini`, and never what was said in a session. Codex does not note that it waits for a permission: such a session shows as working, and as waiting after an hour without news. Antigravity has no link to a single conversation, so a click on one from its app only brings the app up; those from its `agy` command cannot be opened.
 
 #### Study and To-do
 

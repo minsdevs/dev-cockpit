@@ -51,7 +51,7 @@ Stack: Tauri v2, Rust 2021, React 19, strict TypeScript, and CSS. The root npm w
 | `ai_limits.rs` | Runs the user's `~/.local/bin/ai-limits --widget` and checks its JSON. No AI service is asked directly and no credentials are read. |
 | `checks.rs` | Lists written by other tools (`<name>.json`), the user's ticks (`<name>-done.json`), and opening a link the list offers. |
 | `study.rs`, `todo.rs` | The study plan and the to-do list, on top of `checks.rs`. |
-| `agents.rs` | State of Claude Code and Codex sessions, from the state files in `~/.claude` and `~/.codex`. No conversation is sent to the page. |
+| `agents.rs` | State of Claude Code, Codex and Antigravity sessions, from the state files in `~/.claude`, `~/.codex` and `~/.gemini`. No conversation is sent to the page. |
 | `automations.rs` | Checks the list `automations.json`, asks launchd about each job (`launchctl print`, only state, runs and last exit are kept) and reads the date of its success file. `src/automations.ts` decides the state. Opens only logs in the list; the page never gets a path. |
 | `widget.rs` | Desktop widget windows: level above the desktop icons, all Spaces, content height, saved positions (`<label>.json`). |
 | `notify.rs`, `state.rs`, `commands.rs`, `lib.rs` | Notifications, shared state, IPC wrappers, app/tray/plugin wiring. |
