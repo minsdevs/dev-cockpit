@@ -20,7 +20,8 @@ use crate::state::AppState;
 use crate::util::now_ms;
 
 const DOCKER_REPROBE_MS: u64 = 30_000;
-/// With the panel hidden only the tray count and alerts need fresh data.
+/// With the panel hidden only the tray count, alerts and the desktop widget
+/// need data, and none of them needs it every few seconds.
 const HIDDEN_POLL_FACTOR: u64 = 3;
 const HIDDEN_POLL_MAX_MS: u64 = 15_000;
 /// Opening the panel refreshes git info older than this.

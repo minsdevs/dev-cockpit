@@ -1,8 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { AgentSession } from "./agents";
+import type { StudyPlan } from "./study";
+import type { TodoItem } from "./todo";
 import type {
-  AppConfig, DiagnosticBundle, ExportResult, ImportPreview, LaunchResult, LaunchTarget,
-  LogLine, LogsPayload, PreflightPlan, Preset, PresetProgress, RecoveryRecord, Snapshot,
+  AiLimits, AppConfig, DiagnosticBundle, ExportResult, ImportPreview, LaunchResult, LaunchTarget,
+  LogLine, LogsPayload, PreflightPlan, Preset, PresetProgress, RecentFile, RecoveryRecord, Snapshot,
   TimelineEvent, ToolLaunchResult, UpdateInfo,
 } from "./types";
 
@@ -38,6 +41,22 @@ export const ipc = {
   setPaused: (paused: boolean) => invoke<void>("set_paused", { paused }),
   isPaused: () => invoke<boolean>("is_paused"),
   hidePanel: () => invoke<void>("hide_panel"),
+  openPanel: () => invoke<void>("open_panel"),
+  resizeWidget: (height: number) => invoke<void>("resize_widget", { height }),
+  /** Null when the ai-limits command is not installed. */
+  getAiLimits: (fresh: boolean) => invoke<AiLimits | null>("get_ai_limits", { fresh }),
+  /** Null when no plan was written yet. */
+  getStudyPlan: () => invoke<StudyPlan | null>("get_study_plan"),
+  setStudyDone: (id: string, done: boolean) => invoke<void>("set_study_done", { id, done }),
+  openStudyLink: (url: string) => invoke<void>("open_study_link", { url }),
+  getAgentSessions: () => invoke<AgentSession[]>("get_agent_sessions"),
+  openAgentSession: (id: string) => invoke<void>("open_agent_session", { id }),
+  /** Null when no list was written yet. */
+  getTodos: () => invoke<TodoItem[] | null>("get_todos"),
+  setTodoDone: (id: string, done: boolean) => invoke<void>("set_todo_done", { id, done }),
+  openTodoLink: (url: string) => invoke<void>("open_todo_link", { url }),
+  getRecentFiles: () => invoke<RecentFile[]>("get_recent_files"),
+  openRecentFile: (path: string) => invoke<void>("open_recent_file", { path }),
   quitApp: () => invoke<void>("quit_app"),
   // Presets
   runPreset: (projectPath: string, presetId: string) =>
@@ -80,6 +99,10 @@ export const ipc = {
 
 export function onSnapshot(cb: (s: Snapshot) => void): Promise<UnlistenFn> {
   return listen<Snapshot>("snapshot", (e) => cb(e.payload));
+}
+
+export function onConfig(cb: (config: AppConfig) => void): Promise<UnlistenFn> {
+  return listen<AppConfig>("config", (e) => cb(e.payload));
 }
 
 export function onToast(cb: (msg: string) => void): Promise<UnlistenFn> {

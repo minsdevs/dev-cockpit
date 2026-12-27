@@ -1,0 +1,114 @@
+/* AI sessions widget: one row per session, what needs the user first. */
+
+.agents h2 {
+  padding-bottom: 10px;
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+}
+
+.agents .waiting {
+  --state: var(--warn);
+}
+
+.agents .failed {
+  --state: var(--down);
+}
+
+.agents .working {
+  --state: var(--accent);
+}
+
+.agents .done {
+  --state: var(--text-2);
+}
+
+.agents h2 .waiting,
+.agents h2 .failed,
+.agents .agents-hidden.failed {
+  color: var(--state);
+}
+
+.agents .agents-sep {
+  color: var(--text-3);
+}
+
+.agents ul {
+  list-style: none;
+}
+
+.agents li {
+  border-top: 1px solid var(--border);
+}
+
+.agents .agents-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: calc(100% + 20px);
+  margin: 0 -10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  text-align: left;
+}
+
+.agents button.agents-row:hover {
+  background: var(--hover);
+}
+
+.agents .widget-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agents .agents-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 88px;
+  flex-shrink: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--state);
+}
+
+.agents .agents-state.done {
+  font-weight: 400;
+}
+
+/* Filled while something goes on or needs a look, a ring once it is over. */
+.agents .agents-mark {
+  width: 9px;
+  height: 9px;
+  flex-shrink: 0;
+  border: 2px solid var(--state);
+  border-radius: 50%;
+  background: var(--state);
+}
+
+.agents .done .agents-mark {
+  background: none;
+}
+
+.agents .agents-time {
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.agents .agents-state.done ~ .agents-time {
+  color: var(--text-2);
+}
+
+.agents .agents-note {
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.agents .agents-hidden {
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--text-2);
+}

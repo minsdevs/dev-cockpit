@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { getVersion } from "@tauri-apps/api/app";
 import { ipc } from "../ipc";
 import type { AppConfig, RecoveryRecord } from "../types";
 import { BackupPanel } from "./BackupPanel";
@@ -13,13 +14,24 @@ interface Props {
   push: (msg: string) => void;
 }
 
+/** Named as in the tray menu, under Desktop Widgets. */
+const WIDGETS = [
+  { setting: "desktopWidget", name: "Open now widget", hint: "servers, ports, recent files" },
+  { setting: "limitsWidget", name: "AI limits widget", hint: "needs the ai-limits command" },
+  { setting: "studyWidget", name: "Study widget", hint: "needs study.json" },
+  { setting: "agentsWidget", name: "AI sessions widget", hint: "Claude and Codex" },
+  { setting: "todoWidget", name: "To-do widget", hint: "needs todo.json" },
+] as const;
+
 export function SettingsView({ config, save, onClose, push }: Props) {
   const [autostart, setAutostart] = useState(false);
+  const [version, setVersion] = useState("");
   const [newRoot, setNewRoot] = useState("");
   const [recovery, setRecovery] = useState<RecoveryRecord[]>([]);
 
   useEffect(() => {
     ipc.getAutostart().then(setAutostart).catch(() => {});
+    getVersion().then(setVersion).catch(() => {});
     ipc.getRecoveryRecords().then(setRecovery).catch(() => {});
   }, []);
 
@@ -86,6 +98,18 @@ export function SettingsView({ config, save, onClose, push }: Props) {
               onChange={(e) => update({ pinned: e.target.checked })}
             />
           </div>
+          {WIDGETS.map(({ setting, name, hint }) => (
+            <div className="set-row" key={setting}>
+              <label>
+                {name} <span className="hint">({hint})</span>
+              </label>
+              <input
+                type="checkbox"
+                checked={config[setting]}
+                onChange={(e) => update({ [setting]: e.target.checked })}
+              />
+            </div>
+          ))}
           <div className="set-row">
             <label>Editor app</label>
             <input
@@ -151,7 +175,7 @@ export function SettingsView({ config, save, onClose, push }: Props) {
             />
           </div>
           <div className="set-row">
-            <label>Show non-dev listeners</label>
+            <label>Show other open ports</label>
             <input
               type="checkbox"
               checked={config.showOtherListeners}
@@ -159,7 +183,7 @@ export function SettingsView({ config, save, onClose, push }: Props) {
             />
           </div>
           <div className="set-row">
-            <label>Show idle projects</label>
+            <label>Show projects that are not running</label>
             <input
               type="checkbox"
               checked={config.showIdleProjects}
@@ -319,7 +343,7 @@ export function SettingsView({ config, save, onClose, push }: Props) {
           <h3>App</h3>
           <div className="set-row">
             <label>
-              Dev Cockpit 1.0.0 <span className="hint">· Open from the menu-bar icon</span>
+              Dev Cockpit {version} <span className="hint">· Open from the menu-bar icon</span>
             </label>
             <button
               className="text-btn"

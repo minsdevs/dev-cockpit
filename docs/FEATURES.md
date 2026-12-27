@@ -77,11 +77,15 @@ At next launch:
 
 ## 9. Existing core features
 
-- Project cards, idle projects, global search, Git branch/dirty/ahead/behind/last commit.
+- Project list, projects that are not running, global search, Git branch/dirty/ahead/behind/last commit.
 - Docker grouping by Compose labels, resource stats, live logs, and daemon degradation.
 - Address-aware port conflict detection.
 - Bounded logs with filter, pause, clear, copy, and follow.
 - Native/dev notifications with cooldown, startup and sleep/wake grace.
+- Optional desktop widget: every running service, open port and problem, and the documents changed last, one click to open.
+- Optional AI limits widget: used share and reset time per plan and period, from the user's own `ai-limits` command.
+- Optional AI sessions widget: Claude Code and Codex sessions that wait, failed, work or are done.
+- Optional study and to-do widgets: lists from `study.json` and `todo.json`, ticks kept apart, links to web pages and apps.
 - Menu-bar count/tooltip, pin, single instance, themes, launch-at-login.
 - Project handoff to a localhost-only Code Intelligence with confirmation; reports when it is not running.
 
