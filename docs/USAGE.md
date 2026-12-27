@@ -80,7 +80,7 @@ There are five, each turned on in **Settings** or **Tray → Desktop Widgets**. 
 
 - It lists everything, without a maximum: what is running (problems first) and other open ports by program. If the list is longer than the screen, it scrolls.
 - **Settings → Other open ports** also hides that column here.
-- **Recent files** are the 12 documents (PDF, Word, HWP, PowerPoint, Excel, iWork) changed last in your home folder, at most three from one folder. Click one to open it. Spotlight supplies the names; contents are not read.
+- **Recent files** are the 12 documents (PDF, Word, HWP, PowerPoint, Excel, iWork) changed last in your home folder, at most three from one folder. Click one, or **Open**, to open it; **Show in Finder** shows it selected in its folder. Spotlight supplies the names; contents are not read.
 - Click it, or **Open panel**, to open the panel. **Open** opens the project's web address.
 
 #### AI limits

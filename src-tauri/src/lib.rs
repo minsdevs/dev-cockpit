@@ -173,6 +173,7 @@ pub fn run() {
             commands::open_todo_link,
             commands::get_recent_files,
             commands::open_recent_file,
+            commands::reveal_recent_file,
             commands::quit_app,
             commands::run_preset,
             commands::stop_preset,

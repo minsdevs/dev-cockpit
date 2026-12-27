@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import {
   useClock,
   useConfig,
@@ -9,6 +9,7 @@ import {
   useTheme,
 } from "../hooks";
 import { ipc } from "../ipc";
+import type { RecentFile } from "../types";
 import { relTime, tildify } from "../utils";
 import { widgetModel, type WidgetItem } from "../widget";
 
@@ -78,23 +79,50 @@ export function DesktopWidget() {
           <section>
             <h2>Recent files</h2>
             {files.map((f) => (
-              <div
-                key={f.path}
-                className="widget-line file"
-                title={tildify(f.path)}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  ipc.openRecentFile(f.path).catch(() => {});
-                }}
-              >
-                <span className="widget-name">{f.name}</span>
-                <span className="widget-detail">{relTime(f.changedEpochSec, now)}</span>
-                <button className="text-btn">Open</button>
-              </div>
+              <FileRow key={f.path} file={f} now={now} />
             ))}
           </section>
         )}
       </div>
+    </div>
+  );
+}
+
+/** A click anywhere opens the file, except on the button that shows where it is. */
+function FileRow({ file, now }: { file: RecentFile; now: number }) {
+  const [problem, setProblem] = useState<string | null>(null);
+  const run = (action: (path: string) => Promise<void>) => {
+    setProblem(null);
+    action(file.path).catch((e) => setProblem(String(e)));
+  };
+  return (
+    <div
+      className="widget-file"
+      title={tildify(file.path)}
+      onClick={(e) => {
+        e.stopPropagation();
+        run(ipc.openRecentFile);
+      }}
+    >
+      <div className="widget-name">{file.name}</div>
+      <div className="widget-detail">
+        <span>{relTime(file.changedEpochSec, now)}</span>
+        <button className="text-btn">Open</button>
+        <button
+          className="text-btn"
+          onClick={(e) => {
+            e.stopPropagation();
+            run(ipc.revealRecentFile);
+          }}
+        >
+          Show in Finder
+        </button>
+      </div>
+      {problem && (
+        <div className="widget-detail widget-file-problem" role="alert">
+          {problem}
+        </div>
+      )}
     </div>
   );
 }

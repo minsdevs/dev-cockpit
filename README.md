@@ -22,7 +22,7 @@ See [Additional features and RC record](ADDITIONAL_FEATURES.md) and [Signing and
 
 - **Project-centric monitoring** — listening ports, process CPU/RSS, Docker state, Git status, health, conflicts, and attribution confidence.
 - **Desktop widgets** — optional windows fixed on the desktop, under all apps:
-  - **Open now:** everything that is running or holds a port, what is not responding, and the documents you changed last.
+  - **Open now:** everything that is running or holds a port, what is not responding, and the documents you changed last, each with **Open** and **Show in Finder**.
   - **AI limits:** how much of each AI plan is used and when it resets, read from your own `ai-limits` command.
   - **AI sessions:** which Claude Code and Codex sessions wait for you, are working, or are done.
   - **Study** and **To-do:** lists another tool writes, with ticks and links.

@@ -57,6 +57,8 @@ export const ipc = {
   openTodoLink: (url: string) => invoke<void>("open_todo_link", { url }),
   getRecentFiles: () => invoke<RecentFile[]>("get_recent_files"),
   openRecentFile: (path: string) => invoke<void>("open_recent_file", { path }),
+  /** Show the file selected in its Finder window. */
+  revealRecentFile: (path: string) => invoke<void>("reveal_recent_file", { path }),
   quitApp: () => invoke<void>("quit_app"),
   // Presets
   runPreset: (projectPath: string, presetId: string) =>

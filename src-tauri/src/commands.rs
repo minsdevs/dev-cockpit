@@ -314,6 +314,11 @@ pub fn open_recent_file(files: State<'_, RecentFiles>, path: String) -> Result<(
     files.open(&path)
 }
 
+#[tauri::command(async)]
+pub fn reveal_recent_file(files: State<'_, RecentFiles>, path: String) -> Result<(), String> {
+    files.reveal(&path)
+}
+
 #[tauri::command]
 pub fn quit_app(app: AppHandle) {
     let state = app.state::<AppState>();

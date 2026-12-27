@@ -80,7 +80,7 @@ src-tauri/target/release/bundle/macos/Dev Cockpit.app
 
 - 개수 제한 없이 모두 보여 줍니다. 실행 중인 것(문제 있는 것부터)과 그 밖에 열린 포트(프로그램별)입니다. 화면보다 길면 스크롤됩니다.
 - **Settings → Other open ports**를 끄면 위젯에서도 그 칸이 사라집니다.
-- **Recent files**는 홈 폴더에서 최근에 바뀐 문서(PDF·Word·한글·PowerPoint·Excel·iWork) 12개입니다. 한 폴더에서는 3개까지만 나옵니다. 누르면 열립니다. 이름은 Spotlight에서 받고 내용은 읽지 않습니다.
+- **Recent files**는 홈 폴더에서 최근에 바뀐 문서(PDF·Word·한글·PowerPoint·Excel·iWork) 12개입니다. 한 폴더에서는 3개까지만 나옵니다. 누르거나 **Open**을 누르면 열리고, **Show in Finder**는 폴더에서 그 파일을 선택해 보여 줍니다. 이름은 Spotlight에서 받고 내용은 읽지 않습니다.
 - 위젯이나 **Open panel**을 클릭하면 패널이 열립니다. **Open**은 프로젝트의 웹 주소를 엽니다.
 
 #### AI limits
