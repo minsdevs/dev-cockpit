@@ -5,6 +5,7 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
 use crate::agents::AgentSession;
 use crate::ai_limits::AiLimits;
+use crate::automations::Automations;
 use crate::models::{AppConfig, LogLine, LogSessionInfo, Snapshot};
 use crate::recent_files::{RecentFile, RecentFiles};
 use crate::state::AppState;
@@ -304,6 +305,18 @@ pub fn open_todo_link(url: String) -> Result<(), String> {
     crate::todo::open(&url)
 }
 
+#[tauri::command]
+pub async fn get_automations() -> Result<Option<Automations>, String> {
+    tauri::async_runtime::spawn_blocking(crate::automations::read)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command(async)]
+pub fn open_automation_log(id: String) -> Result<(), String> {
+    crate::automations::open_log(&id)
+}
+
 #[tauri::command(async)]
 pub fn get_recent_files(files: State<'_, RecentFiles>) -> Result<Vec<RecentFile>, String> {
     files.refresh()
@@ -312,6 +325,11 @@ pub fn get_recent_files(files: State<'_, RecentFiles>) -> Result<Vec<RecentFile>
 #[tauri::command(async)]
 pub fn open_recent_file(files: State<'_, RecentFiles>, path: String) -> Result<(), String> {
     files.open(&path)
+}
+
+#[tauri::command(async)]
+pub fn reveal_recent_file(files: State<'_, RecentFiles>, path: String) -> Result<(), String> {
+    files.reveal(&path)
 }
 
 #[tauri::command]

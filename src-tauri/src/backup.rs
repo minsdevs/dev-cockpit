@@ -251,6 +251,7 @@ fn validate_shape(value: &serde_json::Value) -> Result<(), String> {
             "studyWidget",
             "agentsWidget",
             "todoWidget",
+            "automationsWidget",
             "updateChannel",
             "checkUpdates",
         ],
@@ -394,6 +395,7 @@ fn copy_global(source: &AppConfig, target: &mut AppConfig) {
     target.study_widget = source.study_widget;
     target.agents_widget = source.agents_widget;
     target.todo_widget = source.todo_widget;
+    target.automations_widget = source.automations_widget;
     target.update_channel = source.update_channel.clone();
     target.check_updates = source.check_updates;
 }

@@ -47,12 +47,13 @@ Stack: Tauri v2, Rust 2021, React 19, strict TypeScript, and CSS. The root npm w
 | `update_recovery.rs` | Startup recovery of the Node installer journal, OS lock, bundle hash and conservative rollback. |
 | `tools.rs` | Confirmed handoff to a running, loopback-only Code Intelligence. |
 | `panel_place.rs` | Where the panel opens: under the menu-bar icon, always fully on a screen. |
-| `recent_files.rs` | Documents changed lately, from Spotlight; opens only files it has listed. |
+| `recent_files.rs` | Documents changed lately, from Spotlight; opens or shows in Finder only files it has listed. |
 | `tray_toggle.rs` | Whether a menu-bar click opens or closes the panel, fixed at the press. |
 | `ai_limits.rs` | Runs the user's `~/.local/bin/ai-limits --widget` and checks its JSON. No AI service is asked directly and no credentials are read. |
 | `checks.rs` | Lists written by other tools (`<name>.json`), the user's ticks (`<name>-done.json`), and opening a link the list offers. |
 | `study.rs`, `todo.rs` | The study plan and the to-do list, on top of `checks.rs`. |
 | `agents.rs` | State of Claude Code and Codex sessions, from the state files in `~/.claude` and `~/.codex`. No conversation is sent to the page. |
+| `automations.rs` | Checks the list `automations.json`, asks launchd about each job (`launchctl print`, only state, runs and last exit are kept) and reads the date of its success file. `src/automations.ts` decides the state. Opens only logs in the list; the page never gets a path. |
 | `widget.rs` | Desktop widget windows: level above the desktop icons, all Spaces, content height, saved positions (`<label>.json`). |
 | `notify.rs`, `state.rs`, `commands.rs`, `lib.rs` | Notifications, shared state, IPC wrappers, app/tray/plugin wiring. |
 

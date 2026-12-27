@@ -27,7 +27,7 @@ pub struct RecentFile {
     changed_epoch_sec: i64,
 }
 
-/// The files offered last. Only these can be opened.
+/// The files offered last. Only these can be opened or shown in Finder.
 #[derive(Default)]
 pub struct RecentFiles(Mutex<Vec<RecentFile>>);
 
@@ -54,15 +54,32 @@ impl RecentFiles {
     }
 
     pub fn open(&self, path: &str) -> Result<(), String> {
-        let offered = self.0.lock().expect("recent files lock");
-        if !offered.iter().any(|f| f.path == path) {
-            return Err("not a recent file".into());
-        }
-        drop(offered);
+        self.check(path)?;
         match run_cmd("/usr/bin/open", &[path], Duration::from_secs(10)) {
             Ok(out) if out.ok() => Ok(()),
-            _ => Err("The file could not be opened".into()),
+            _ => Err("The file could not be opened.".into()),
         }
+    }
+
+    /// Show the file selected in its Finder window.
+    pub fn reveal(&self, path: &str) -> Result<(), String> {
+        self.check(path)?;
+        match run_cmd("/usr/bin/open", &["-R", path], Duration::from_secs(10)) {
+            Ok(out) if out.ok() => Ok(()),
+            _ => Err("Finder could not show the file.".into()),
+        }
+    }
+
+    /// The list is up to a minute old: a file in it may be gone by now.
+    fn check(&self, path: &str) -> Result<(), String> {
+        let offered = self.0.lock().expect("recent files lock");
+        if !offered.iter().any(|f| f.path == path) {
+            return Err("This file is not in the list any more.".into());
+        }
+        if matches!(Path::new(path).try_exists(), Ok(false)) {
+            return Err("This file was moved or deleted.".into());
+        }
+        Ok(())
     }
 }
 
@@ -189,8 +206,23 @@ mod tests {
     }
 
     #[test]
-    fn opens_only_what_was_offered() {
+    fn opens_and_shows_only_what_was_offered() {
+        // It exists, so only the list can be what refuses it.
+        let there = tempfile::NamedTempFile::new().unwrap();
+        let path = there.path().to_str().unwrap();
         let files = RecentFiles::default();
-        assert!(files.open("/etc/hosts").is_err());
+        for answer in [files.open(path), files.reveal(path)] {
+            assert!(answer.unwrap_err().contains("not in the list"));
+        }
+    }
+
+    #[test]
+    fn a_file_that_is_gone_is_said_to_be_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gone.pdf").to_str().unwrap().to_string();
+        let files = RecentFiles(Mutex::new(vec![file(&path, 1)]));
+        for answer in [files.open(&path), files.reveal(&path)] {
+            assert!(answer.unwrap_err().contains("moved or deleted"));
+        }
     }
 }

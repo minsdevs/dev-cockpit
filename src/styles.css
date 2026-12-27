@@ -1242,17 +1242,28 @@ p.hint {
   text-align: right;
 }
 
-.widget-line.file {
-  gap: 10px;
+.widget-file {
+  padding: 6px 0;
 }
 
-.widget-line.file .widget-name {
-  flex: 1;
+.widget-file .widget-detail {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
 }
 
-.widget-line.file .text-btn {
-  margin: -3px -7px -3px 0;
+/* A column of times, so the buttons under each other line up. */
+.widget-file .widget-detail > span {
+  min-width: 64px;
+}
+
+.widget-file .text-btn {
+  margin: -2px 0;
   font-size: 13px;
+}
+
+.widget-file .widget-file-problem {
+  color: var(--down);
 }
 
 /* ------------------------------------------------------- AI limits widget

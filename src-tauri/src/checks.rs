@@ -48,7 +48,11 @@ impl List {
 
     /// `None` when no list was written yet.
     pub fn items<T: DeserializeOwned>(&self) -> Result<Option<T>, String> {
-        read_json(&self.dir.join(format!("{}.json", self.name)))
+        read_json(&self.items_path())
+    }
+
+    pub fn items_path(&self) -> PathBuf {
+        self.dir.join(format!("{}.json", self.name))
     }
 
     pub fn checks(&self) -> Result<Checks, String> {
