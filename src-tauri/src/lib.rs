@@ -4,6 +4,7 @@
 
 pub mod agents;
 pub mod ai_limits;
+pub mod automations;
 pub mod backup;
 pub mod checks;
 pub mod commands;
@@ -171,6 +172,8 @@ pub fn run() {
             commands::get_todos,
             commands::set_todo_done,
             commands::open_todo_link,
+            commands::get_automations,
+            commands::open_automation_log,
             commands::get_recent_files,
             commands::open_recent_file,
             commands::reveal_recent_file,

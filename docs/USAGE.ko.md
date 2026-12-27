@@ -74,7 +74,7 @@ src-tauri/target/release/bundle/macos/Dev Cockpit.app
 
 ### 바탕화면 위젯
 
-다섯 가지가 있고 **Settings**나 **Tray → Desktop Widgets**에서 하나씩 켭니다. 모든 앱 뒤, 모든 Space의 바탕화면에 고정되며 포커스를 가져가지 않습니다. 제목을 끌면 옮길 수 있고 위치는 저장됩니다.
+여섯 가지가 있고 **Settings**나 **Tray → Desktop Widgets**에서 하나씩 켭니다. 모든 앱 뒤, 모든 Space의 바탕화면에 고정되며 포커스를 가져가지 않습니다. 제목을 끌면 옮길 수 있고 위치는 저장됩니다.
 
 #### Open now
 
@@ -126,6 +126,42 @@ Dev Cockpit은 AI 서비스에 직접 묻지 않습니다. 사용자가 준비�
 `id`와 `title`만 필수입니다. `due`는 현지 날짜이고 시각은 있을 때만 붙입니다.
 
 링크는 웹 주소나 앱으로 가는 링크(`myapp://…`)만 됩니다. 파일 링크는 거부하고, 지금 목록에 있는 링크만 엽니다.
+
+#### Automations
+
+백그라운드 작업이 돌았고 성공했는지 로그를 열지 않고 볼 수 있습니다. 목록은 같은 폴더의 `automations.json`에 직접 적고, 상태는 Dev Cockpit이 1분마다 확인합니다(모니터링을 멈춘 동안은 제외).
+
+```json
+[{"id": "backup", "title": "Nightly backup", "schedule": "Every day 02:00",
+  "launchdLabel": "com.example.backup", "successFile": "~/backups/last-success",
+  "logFile": "~/Library/Logs/backup.log", "maxAgeHours": 26},
+ {"id": "digest", "title": "Mail digest", "schedule": "Weekdays 08:30",
+  "successFile": "~/digest/latest.txt", "maxAgeHours": 80}]
+```
+
+| 항목 | 뜻 |
+| --- | --- |
+| `id` | 필수. 작업마다 다르게, 200자까지 |
+| `title`, `schedule` | 필수. 한 줄, 각각 120자와 80자까지. 일정은 보여 주기만 함 |
+| `launchdLabel` | 내 LaunchAgent의 이름. 영문자, 숫자, `.` `_` `-` |
+| `successFile` | 작업이 성공했을 때 쓰는 파일. 이 파일의 날짜를 마지막 성공으로 봄 |
+| `maxAgeHours` | 마지막 성공이 이 시간보다 오래되면 늦은 것으로 봄. 0보다 크고 8784까지. `successFile`이 있어야 함 |
+| `logFile` | **Open log** 버튼이 생기고, 기본 앱으로 파일을 엶 |
+
+경로는 `/`나 `~/`로 시작합니다. 목록은 작업 50개, 256 KB까지입니다. 이름이 다른 항목, 겹치는 `id` 같은 잘못은 짐작하지 않고 위젯에 알려 줍니다.
+
+위에서부터 처음 맞는 상태를 보여 줍니다.
+
+| 상태 | 조건 |
+| --- | --- |
+| **Running** | launchd가 지금 실행 중. 바로 전 실행이 실패했다면 함께 알려 줌 |
+| **Failed** | 마지막 실행이 0이 아닌 종료 코드나 시그널로 끝남 |
+| **Late** | 마지막 성공이 `maxAgeHours`보다 오래됨 |
+| **Not run yet** | 로그인한 뒤로 launchd가 아직 실행하지 않음. 재시동한 뒤의 월간 작업 같은 경우 |
+| **OK** | 마지막 성공이 `maxAgeHours` 안이거나 마지막 실행의 종료 코드가 0. `successFile`을 적었다면 그 파일이 있어야 함 |
+| **Unknown** | 위의 어느 것도 알 수 없음. 이유를 줄에 적음(예: **Not loaded in launchd**) |
+
+실패한 작업과 늦은 작업이 맨 위에 옵니다. 다른 앱이 예약해 돌리는 작업은 `launchdLabel` 없이 `successFile`만으로 판단합니다. `maxAgeHours`를 적지 않으면 **Unknown**으로 남습니다. 이 파일들의 내용은 읽지 않으며, 환경 변수처럼 launchd가 함께 알려 주는 다른 정보는 저장하거나 보여 주지 않습니다.
 
 ## 3. 서비스와 귀속 안전성
 

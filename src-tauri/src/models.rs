@@ -333,6 +333,8 @@ pub struct AppConfig {
     pub agents_widget: bool,
     /// Show the to-do list on the desktop.
     pub todo_widget: bool,
+    /// Show whether background jobs ran and succeeded on the desktop.
+    pub automations_widget: bool,
     /// "stable" | "beta"
     pub update_channel: String,
     pub check_updates: bool,
@@ -362,6 +364,7 @@ impl Default for AppConfig {
             study_widget: false,
             agents_widget: false,
             todo_widget: false,
+            automations_widget: false,
             update_channel: "stable".into(),
             check_updates: true,
         }

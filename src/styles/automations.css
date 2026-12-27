@@ -1,0 +1,146 @@
+/* Automations widget: one row per background job, trouble first. */
+
+.automations h2 {
+  padding-bottom: 10px;
+  font-size: 21px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.2px;
+}
+
+.automations .failed {
+  --state: var(--down);
+}
+
+.automations .late {
+  --state: var(--warn);
+}
+
+.automations .running {
+  --state: var(--accent);
+}
+
+.automations .ok {
+  --state: var(--ok);
+}
+
+.automations .unknown,
+.automations .notRun {
+  --state: var(--text-2);
+}
+
+/* A long line breaks between the counts, not inside one. */
+.automations h2 span:not(.automations-sep) {
+  white-space: nowrap;
+}
+
+.automations h2 .failed,
+.automations h2 .late {
+  color: var(--state);
+}
+
+.automations .automations-sep {
+  color: var(--text-3);
+}
+
+.automations ul {
+  list-style: none;
+}
+
+.automations li {
+  display: flex;
+  gap: 14px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+}
+
+.automations li:last-child {
+  padding-bottom: 0;
+}
+
+/* As wide as "Not run yet" with its mark. */
+.automations .automations-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  width: 106px;
+  height: 22px;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--state);
+}
+
+.automations .notRun .automations-state {
+  font-weight: 400;
+}
+
+.automations svg {
+  flex-shrink: 0;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.automations .widget-name,
+.automations .automations-why {
+  overflow: visible;
+  line-height: 22px;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.automations .automations-why {
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.automations .failed .automations-why,
+.automations .late .automations-why {
+  color: var(--state);
+}
+
+.automations .widget-detail {
+  line-height: 19px;
+  overflow-wrap: anywhere;
+}
+
+.automations li .text-btn {
+  margin: -3px 0 -3px 5px;
+  font-size: 13px;
+}
+
+.automations .automations-problem {
+  color: var(--down);
+}
+
+.automations .automations-success {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  font-size: 15px;
+  line-height: 22px;
+  text-align: right;
+}
+
+.automations .automations-note {
+  padding: 6px 0 4px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.automations .automations-cause {
+  user-select: text;
+}
+
+.automations .automations-code {
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-1);
+  user-select: text;
+}

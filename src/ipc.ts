@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { AgentSession } from "./agents";
+import type { Automations } from "./automations";
 import type { StudyPlan } from "./study";
 import type { TodoItem } from "./todo";
 import type {
@@ -55,6 +56,9 @@ export const ipc = {
   getTodos: () => invoke<TodoItem[] | null>("get_todos"),
   setTodoDone: (id: string, done: boolean) => invoke<void>("set_todo_done", { id, done }),
   openTodoLink: (url: string) => invoke<void>("open_todo_link", { url }),
+  /** Null when no list was written yet. */
+  getAutomations: () => invoke<Automations | null>("get_automations"),
+  openAutomationLog: (id: string) => invoke<void>("open_automation_log", { id }),
   getRecentFiles: () => invoke<RecentFile[]>("get_recent_files"),
   openRecentFile: (path: string) => invoke<void>("open_recent_file", { path }),
   /** Show the file selected in its Finder window. */

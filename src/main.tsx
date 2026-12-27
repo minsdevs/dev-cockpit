@@ -4,6 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import App from "./App";
 import "./styles.css";
 import { AgentsWidget } from "./components/AgentsWidget";
+import { AutomationsWidget } from "./components/AutomationsWidget";
 import { DesktopWidget } from "./components/DesktopWidget";
 import { LimitsWidget } from "./components/LimitsWidget";
 import { StudyWidget } from "./components/StudyWidget";
@@ -30,6 +31,8 @@ function Window() {
       return <AgentsWidget />;
     case "todo-widget":
       return <TodoWidget />;
+    case "automations-widget":
+      return <AutomationsWidget />;
     default:
       return <App />;
   }

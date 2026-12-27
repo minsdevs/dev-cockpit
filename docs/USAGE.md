@@ -74,7 +74,7 @@ A green dot means the process or container is running. It turns yellow or red, w
 
 ### Desktop widgets
 
-There are five, each turned on in **Settings** or **Tray → Desktop Widgets**. They stay on the desktop under every app and on every Space, and do not take focus. Drag a widget by its title to move it; the position is remembered.
+There are six, each turned on in **Settings** or **Tray → Desktop Widgets**. They stay on the desktop under every app and on every Space, and do not take focus. Drag a widget by its title to move it; the position is remembered.
 
 #### Open now
 
@@ -126,6 +126,42 @@ Only `date`, `title`, `steps`, and each step's `id` and `label` are required. `s
 Only `id` and `title` are required. `due` is a local date, with a time if there is one.
 
 Links may be web pages or links into apps (`myapp://…`). Links to files are refused, and only a link that is in the list now can be opened.
+
+#### Automations
+
+It shows whether your background jobs ran and succeeded, without opening a log. You write the list, `automations.json` in the same folder; Dev Cockpit works out the state every minute (not while monitoring is paused):
+
+```json
+[{"id": "backup", "title": "Nightly backup", "schedule": "Every day 02:00",
+  "launchdLabel": "com.example.backup", "successFile": "~/backups/last-success",
+  "logFile": "~/Library/Logs/backup.log", "maxAgeHours": 26},
+ {"id": "digest", "title": "Mail digest", "schedule": "Weekdays 08:30",
+  "successFile": "~/digest/latest.txt", "maxAgeHours": 80}]
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Required, different for each job, up to 200 characters |
+| `title`, `schedule` | Required, one line, up to 120 and 80 characters. The schedule is only shown |
+| `launchdLabel` | A LaunchAgent of yours: letters, digits and `.` `_` `-` |
+| `successFile` | A file the job writes when it succeeds. Its date counts as the last success |
+| `maxAgeHours` | How old the last success may get before the job is late: above 0, up to 8784. Needs a `successFile` |
+| `logFile` | Adds **Open log**, which opens the file in its default app |
+
+Paths start with `/` or `~/`. The list holds up to 50 jobs and 256 KB. A field with another name, an `id` used twice or any other mistake is reported in the widget instead of a guess.
+
+The first state that fits is shown:
+
+| State | When |
+| --- | --- |
+| **Running** | launchd is running it now. A failure of the run before is mentioned |
+| **Failed** | The last run ended with an exit code other than 0, or by a signal |
+| **Late** | The last success is older than `maxAgeHours` |
+| **Not run yet** | launchd has not started it since you logged in, as with a monthly job after a restart |
+| **OK** | The last success is within `maxAgeHours`, or the last run ended with exit code 0. With a `successFile`, that file must exist |
+| **Unknown** | None of the above can be told. The row says why, for example **Not loaded in launchd** |
+
+Failed and late jobs come first. A job that another app schedules has no `launchdLabel` and is judged by its `successFile` alone; give it `maxAgeHours`, or it stays **Unknown**. The contents of these files are never read, and nothing else that launchd reports, such as environment variables, is kept or shown.
 
 ## 3. Services and attribution safety
 

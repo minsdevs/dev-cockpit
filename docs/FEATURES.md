@@ -86,6 +86,7 @@ At next launch:
 - Optional AI limits widget: used share and reset time per plan and period, from the user's own `ai-limits` command.
 - Optional AI sessions widget: Claude Code and Codex sessions that wait, failed, work or are done.
 - Optional study and to-do widgets: lists from `study.json` and `todo.json`, ticks kept apart, links to web pages and apps.
+- Optional automations widget: background jobs from `automations.json` that failed, are late, run or are OK, with the time of the last success and the log one click away.
 - Menu-bar count/tooltip, pin, single instance, themes, launch-at-login.
 - Project handoff to a localhost-only Code Intelligence with confirmation; reports when it is not running.
 

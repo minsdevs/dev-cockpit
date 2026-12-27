@@ -350,6 +350,7 @@ export interface AppConfig {
   studyWidget: boolean;
   agentsWidget: boolean;
   todoWidget: boolean;
+  automationsWidget: boolean;
   updateChannel: string;
   checkUpdates: boolean;
 }

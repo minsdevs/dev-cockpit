@@ -21,6 +21,7 @@ const WIDGETS = [
   { setting: "studyWidget", name: "Study widget", hint: "needs study.json" },
   { setting: "agentsWidget", name: "AI sessions widget", hint: "Claude and Codex" },
   { setting: "todoWidget", name: "To-do widget", hint: "needs todo.json" },
+  { setting: "automationsWidget", name: "Automations widget", hint: "needs automations.json" },
 ] as const;
 
 export function SettingsView({ config, save, onClose, push }: Props) {

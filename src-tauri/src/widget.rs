@@ -27,15 +27,18 @@ pub enum Kind {
     Agents,
     /// What only the user can do, by due date.
     Todo,
+    /// Whether background jobs ran and succeeded.
+    Automations,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 5] = [
+    pub const ALL: [Kind; 6] = [
         Kind::Overview,
         Kind::Limits,
         Kind::Study,
         Kind::Agents,
         Kind::Todo,
+        Kind::Automations,
     ];
 
     /// Window label, also the id of its tray menu item.
@@ -46,6 +49,7 @@ impl Kind {
             Kind::Study => "study-widget",
             Kind::Agents => "agents-widget",
             Kind::Todo => "todo-widget",
+            Kind::Automations => "automations-widget",
         }
     }
 
@@ -60,6 +64,7 @@ impl Kind {
             Kind::Study => "Today\u{2019}s Study",
             Kind::Agents => "AI Sessions",
             Kind::Todo => "To Do",
+            Kind::Automations => "Automations",
         }
     }
 
@@ -70,6 +75,7 @@ impl Kind {
             Kind::Study => config.study_widget,
             Kind::Agents => config.agents_widget,
             Kind::Todo => config.todo_widget,
+            Kind::Automations => config.automations_widget,
         }
     }
 
@@ -80,6 +86,7 @@ impl Kind {
             Kind::Study => &mut config.study_widget,
             Kind::Agents => &mut config.agents_widget,
             Kind::Todo => &mut config.todo_widget,
+            Kind::Automations => &mut config.automations_widget,
         };
         *setting = !*setting;
     }
@@ -88,7 +95,7 @@ impl Kind {
         match self {
             Kind::Overview => 980.0,
             Kind::Study => 620.0,
-            Kind::Limits | Kind::Agents | Kind::Todo => 560.0,
+            Kind::Limits | Kind::Agents | Kind::Todo | Kind::Automations => 560.0,
         }
     }
 
@@ -360,11 +367,18 @@ fn position(kind: Kind, saved: Option<Point>, areas: &[Area]) -> Point {
             a.y + MARGIN,
             (a.y + a.height - START_HEIGHT - MARGIN).max(a.y + MARGIN),
         );
+        let center = a.x + (a.width - kind.width()) / 2.0;
+        // Between the two rows; where three do not fit, at least with every
+        // title in sight.
+        let middle = ((top + bottom) / 2.0)
+            .max(top + START_HEIGHT)
+            .min(bottom - 2.0 * MARGIN);
         let (x, y) = match kind {
             Kind::Overview => (right, top),
             Kind::Study => (left, top),
             Kind::Limits => (left, bottom),
-            Kind::Todo => (a.x + (a.width - kind.width()) / 2.0, bottom),
+            Kind::Todo => (center, bottom),
+            Kind::Automations => (center, middle),
             Kind::Agents => (right, bottom),
         };
         Point { x, y }
@@ -449,24 +463,52 @@ mod tests {
 
     #[test]
     fn widgets_start_apart_and_keep_their_own_files() {
-        let start = |k: Kind| (k, position(k, None, &[LEFT_DISPLAY]));
+        let limits = position(Kind::Limits, None, &[LEFT_DISPLAY]);
         assert_eq!(
-            start(Kind::Limits).1,
+            limits,
             Point {
                 x: -1896.0,
                 y: 696.0
             }
         );
-        let all = Kind::ALL.map(start);
-        for (i, (a, at)) in all.iter().enumerate() {
-            assert_eq!(Kind::from_label(a.label()), Some(*a));
-            for (b, bt) in &all[i + 1..] {
-                let beside = at.x + a.width() <= bt.x || bt.x + b.width() <= at.x;
-                assert!(beside || (at.y - bt.y).abs() >= START_HEIGHT, "{a:?} {b:?}");
-                assert_ne!(a.position_path(), b.position_path());
+        let wide = Area {
+            width: 2560.0,
+            height: 1410.0,
+            ..LAPTOP
+        };
+        for (screen, room) in [(wide, START_HEIGHT), (LEFT_DISPLAY, 312.0)] {
+            let all = Kind::ALL.map(|k| (k, position(k, None, &[screen])));
+            for (i, (a, at)) in all.iter().enumerate() {
+                assert_eq!(Kind::from_label(a.label()), Some(*a));
+                for (b, bt) in &all[i + 1..] {
+                    // Three rows of the usual height do not fit in 1080 points:
+                    // there the middle one has a little less room below it.
+                    let room = match (a, b) {
+                        (Kind::Todo, Kind::Automations) => room,
+                        _ => START_HEIGHT,
+                    };
+                    let beside = at.x + a.width() <= bt.x || bt.x + b.width() <= at.x;
+                    assert!(beside || (at.y - bt.y).abs() >= room, "{a:?} {b:?}");
+                    assert_ne!(a.position_path(), b.position_path());
+                }
             }
         }
         assert_eq!(Kind::from_label("main"), None);
+    }
+
+    #[test]
+    fn on_a_small_screen_every_title_stays_in_sight() {
+        let small = Area {
+            height: 680.0,
+            ..LAPTOP
+        };
+        let all = Kind::ALL.map(|k| position(k, None, &[small]));
+        for (i, a) in all.iter().enumerate() {
+            for b in &all[i + 1..] {
+                let apart = (a.x - b.x).abs().max((a.y - b.y).abs());
+                assert!(apart >= 2.0 * MARGIN, "{a:?} {b:?}");
+            }
+        }
     }
 
     #[test]

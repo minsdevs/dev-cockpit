@@ -5,6 +5,7 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
 use crate::agents::AgentSession;
 use crate::ai_limits::AiLimits;
+use crate::automations::Automations;
 use crate::models::{AppConfig, LogLine, LogSessionInfo, Snapshot};
 use crate::recent_files::{RecentFile, RecentFiles};
 use crate::state::AppState;
@@ -302,6 +303,18 @@ pub fn set_todo_done(id: String, done: bool) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn open_todo_link(url: String) -> Result<(), String> {
     crate::todo::open(&url)
+}
+
+#[tauri::command]
+pub async fn get_automations() -> Result<Option<Automations>, String> {
+    tauri::async_runtime::spawn_blocking(crate::automations::read)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command(async)]
+pub fn open_automation_log(id: String) -> Result<(), String> {
+    crate::automations::open_log(&id)
 }
 
 #[tauri::command(async)]

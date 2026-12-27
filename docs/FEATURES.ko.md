@@ -86,6 +86,7 @@
 - AI 한도 위젯(선택): 요금제·기간별 사용량과 초기화 시각. 사용자의 `ai-limits` 명령에서 읽음.
 - AI 세션 위젯(선택): 기다리거나 실패했거나 작업 중이거나 끝난 Claude Code·Codex 세션.
 - 공부·할 일 위젯(선택): `study.json`과 `todo.json`의 목록, 따로 저장하는 체크, 웹과 앱 링크.
+- 자동 작업 위젯(선택): `automations.json`에 적은 백그라운드 작업의 실패·지연·실행 중·정상 상태와 마지막 성공 시각, 로그 열기.
 - 메뉴바 count/tooltip, pin, single instance, theme, launch-at-login.
 - 승인 후 localhost-only Code Intelligence로 project 전달. 실행 중이 아니면 알려 줌.
 
