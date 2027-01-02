@@ -37,6 +37,8 @@ struct Summary {
     folders: String,
     asked: Option<f64>,
     changed: Option<f64>,
+    /// `changed` in days, but exact: both places may be written in one second.
+    moment: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, Default, Deserialize)]
@@ -65,7 +67,8 @@ fn sessions_with(
                 continue;
             };
             // The app also lists what was done in the terminal, less up to date.
-            if !is_plain_id(&s.id) || newest.get(&s.id).is_some_and(|(at, _)| *at >= changed) {
+            let moment = s.moment.unwrap_or(0.0);
+            if !is_plain_id(&s.id) || newest.get(&s.id).is_some_and(|(at, _)| *at >= moment) {
                 continue;
             }
             let steps = dir.join("conversations").join(format!("{}.db", s.id));
@@ -84,7 +87,7 @@ fn sessions_with(
                 state,
                 link,
             );
-            newest.insert(s.id, (changed, found));
+            newest.insert(s.id, (moment, found));
         }
     }
     newest.into_values().map(|(_, found)| found).collect()
@@ -114,11 +117,13 @@ fn state(
 }
 
 /// Conversations an agent started for another one are part of that one.
-const SUMMARIES: &str = "select conversation_id as id, title, status, workspace_uris as folders, \
+const SUMMARIES: &str = "select conversation_id as id, coalesce(title, '') as title, \
+    coalesce(status, '') as status, coalesce(workspace_uris, '') as folders, \
     cast(strftime('%s', last_user_input_time) as real) as asked, \
-    cast(strftime('%s', last_modified_time) as real) as changed \
+    cast(strftime('%s', last_modified_time) as real) as changed, \
+    julianday(last_modified_time) as moment \
     from conversation_summaries \
-    where parent_conversation_id = '' and nesting_depth = 0 \
+    where coalesce(parent_conversation_id, '') = '' and coalesce(nesting_depth, 0) = 0 \
     order by last_modified_time desc limit 50";
 
 /// 9 is `CORTEX_STEP_STATUS_WAITING`.
@@ -177,7 +182,12 @@ fn query<T: DeserializeOwned>(
             },
         },
     };
-    let rows = serde_json::from_str(&answer.1).unwrap_or_default();
+    // One odd row must not hide the others.
+    let rows: Vec<serde_json::Value> = serde_json::from_str(&answer.1).unwrap_or_default();
+    let rows = rows
+        .into_iter()
+        .filter_map(|row| serde_json::from_value(row).ok())
+        .collect();
     known.insert(db.to_path_buf(), answer);
     rows
 }
@@ -319,6 +329,33 @@ mod tests {
         assert_eq!(one.session.folder, "내 app");
         assert_eq!(one.session.state, AgentState::Working);
         assert!(!one.session.can_open);
+    }
+
+    #[test]
+    fn the_later_of_two_in_the_same_second_counts_and_an_odd_row_hides_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("antigravity");
+        let cli = dir.path().join("antigravity-cli");
+        list(&app, &[["both", "", IDLE, "", "09:09:00", ""]]);
+        list(&cli, &[["both", "", RUNNING, "", "09:09:00", ""]]);
+        sqlite(
+            &cli.join("conversation_summaries.db"),
+            "update conversation_summaries set last_modified_time = '2026-12-27 09:09:00.1+00:00'",
+        );
+        sqlite(
+            &app.join("conversation_summaries.db"),
+            "insert into conversation_summaries (conversation_id, status, last_modified_time) \
+             values ('untitled', 'CASCADE_RUN_STATUS_IDLE', '2026-12-27 09:09:00+00:00'); \
+             insert into conversation_summaries (last_modified_time) \
+             values ('2026-12-27 09:09:00+00:00');",
+        );
+        assert_eq!(
+            found(dir.path(), true),
+            [
+                ("both".to_string(), AgentState::Done, CHANGED),
+                ("untitled".to_string(), AgentState::Done, CHANGED),
+            ]
+        );
     }
 
     #[test]

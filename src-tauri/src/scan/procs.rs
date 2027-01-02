@@ -18,6 +18,8 @@ pub struct ProcInfo {
     pub cpu: f32,
     pub mem_bytes: u64,
     pub run_time_sec: u64,
+    /// Exact start time; together with the pid it identifies one process.
+    pub started_sec: u64,
     pub zombie: bool,
     /// Parent process id (if available).
     pub ppid: Option<i32>,
@@ -90,6 +92,7 @@ impl ProcScanner {
                     cpu: p.cpu_usage(),
                     mem_bytes: p.memory(),
                     run_time_sec: p.run_time(),
+                    started_sec: p.start_time(),
                     zombie: matches!(p.status(), ProcessStatus::Zombie),
                     ppid,
                     parent_name,
@@ -98,6 +101,24 @@ impl ProcScanner {
         }
         out
     }
+}
+
+/// Start time of the process that holds `pid` right now. Compare it with an
+/// earlier value to notice that the pid was reused.
+pub fn started_sec(pid: i32) -> Option<u64> {
+    if pid <= 0 {
+        return None;
+    }
+    let sys_pid = Pid::from_u32(pid as u32);
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[sys_pid]),
+        true,
+        ProcessRefreshKind::nothing(),
+    );
+    sys.process(sys_pid)
+        .map(|p| p.start_time())
+        .filter(|&t| t > 0)
 }
 
 /// Process group id for a pid (0 on failure). Used to associate a scanned
@@ -120,6 +141,11 @@ pub fn alive(pid: i32) -> bool {
         return false;
     }
     unsafe { libc::kill(pid, 0) == 0 }
+}
+
+/// Does the pid exist at all, including processes of other users?
+pub fn exists(pid: i32) -> bool {
+    alive(pid) || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
 /// Is any process in the group still alive?

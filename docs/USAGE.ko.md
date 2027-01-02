@@ -230,7 +230,7 @@ managed-process 원장 경로:
 - managed/Docker log line과 service start/stop, health, preset, port conflict event를 합칩니다.
 - service, event kind, 15분/1시간/6시간/24시간으로 필터링합니다.
 - **Preview diagnostic**에서 Markdown 또는 JSON을 로컬 생성합니다.
-- token, password, secret, Authorization/Bearer, cookie의 일반 형태를 preview 전에 마스킹합니다.
+- token, password, secret, Authorization/Bearer, cookie, session ID, webhook 주소, 서명된 URL, 일회용 인증번호의 일반 형태를 preview 전에 마스킹합니다.
 - **Copy**를 누르기 전에는 clipboard에 쓰지 않으며 외부로 업로드하지 않습니다.
 
 상한: structured event 메모리 5,000개, non-blocking disk queue, 5 MiB `timeline.ndjson`을 절반 수준으로 rotation, log session/line 상한. 마스킹은 방어 기능이지 모든 비밀 형태를 보장하지 않으므로 preview를 확인하세요.

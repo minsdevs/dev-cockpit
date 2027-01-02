@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter};
 
+use crate::mask::LineMasker;
 use crate::models::{LogLine, LogSessionInfo};
 use crate::util::now_ms;
 
@@ -22,12 +23,36 @@ struct Session {
     project_path: Option<String>,
     service_name: Option<String>,
     buf: VecDeque<LogLine>,
+    /// Where stdout and stderr stood before the oldest line in `buf`.
+    maskers: [LineMasker; 2],
     seq: u64,
     ended: bool,
     /// pid of a `docker logs -f` reader child (killed on close).
     reader_pid: Option<i32>,
     pending: Vec<LogLine>,
     last_flush: Instant,
+}
+
+impl Session {
+    fn store(&mut self, line: LogLine) {
+        if self.buf.len() >= MAX_LINES {
+            if let Some(old) = self.buf.pop_front() {
+                // The start of a key may leave before the rest of it.
+                self.maskers[usize::from(old.stderr)].mask(&old.line);
+            }
+        }
+        self.buf.push_back(line);
+    }
+
+    /// Every line with its masked text. Each stream is followed on its own,
+    /// because their lines can alternate in the middle of a key.
+    fn masked(&self) -> impl Iterator<Item = (&LogLine, String)> {
+        let mut maskers = self.maskers.clone();
+        self.buf.iter().map(move |line| {
+            let text = maskers[usize::from(line.stderr)].mask(&line.line);
+            (line, text)
+        })
+    }
 }
 
 #[derive(Clone)]
@@ -92,6 +117,7 @@ impl LogRegistry {
                 project_path,
                 service_name,
                 buf: VecDeque::with_capacity(256),
+                maskers: Default::default(),
                 seq: 0,
                 ended: false,
                 reader_pid,
@@ -125,10 +151,7 @@ impl LogRegistry {
             line: sanitize_line(raw),
             stderr,
         };
-        if s.buf.len() >= MAX_LINES {
-            s.buf.pop_front();
-        }
-        s.buf.push_back(line.clone());
+        s.store(line.clone());
         s.pending.push(line);
         if s.last_flush.elapsed() >= FLUSH_INTERVAL || s.pending.len() >= 64 {
             let batch = std::mem::take(&mut s.pending);
@@ -161,9 +184,8 @@ impl LogRegistry {
             .filter(|session| session.project_path.as_deref() == Some(project_path))
             .flat_map(|session| {
                 session
-                    .buf
-                    .iter()
-                    .map(move |line| crate::timeline::TimelineEvent {
+                    .masked()
+                    .map(move |(line, message)| crate::timeline::TimelineEvent {
                         id: line
                             .at_ms
                             .saturating_mul(1000)
@@ -177,7 +199,7 @@ impl LogRegistry {
                         } else {
                             "info".into()
                         },
-                        message: crate::mask::mask_secrets(&line.line),
+                        message,
                     })
             })
             .collect();
@@ -400,6 +422,50 @@ pub fn sanitize_line(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_key_in_the_log_never_reaches_the_timeline() {
+        let logs = LogRegistry::new();
+        logs.create("s", "t", "src", None, Some("/p".into()), None);
+        let push = |text: &str, stderr: bool| {
+            let mut sessions = logs.inner.lock().unwrap();
+            let s = sessions.get_mut("s").unwrap();
+            s.seq += 1;
+            let line = LogLine {
+                seq: s.seq,
+                at_ms: s.seq,
+                line: text.into(),
+                stderr,
+            };
+            s.store(line);
+        };
+        let shown = || -> Vec<String> {
+            let events = logs.timeline_events("/p", usize::MAX);
+            events.into_iter().map(|e| e.message).collect()
+        };
+        push("-----BEGIN PRIVATE KEY-----", false);
+        push("QUJDREVG", false);
+        push("warning: slow", true);
+        push("R0hJSktM", false);
+        push("-----END PRIVATE KEY-----", false);
+        push("ready", false);
+        let hidden = "<redacted>";
+        assert_eq!(
+            shown(),
+            [hidden, hidden, "warning: slow", hidden, hidden, "ready"]
+        );
+
+        // The first line of the key has left the buffer, the rest has not.
+        for _ in 0..MAX_LINES - 5 {
+            push("x", false);
+        }
+        let shown = shown();
+        assert_eq!(shown.len(), MAX_LINES);
+        assert_eq!(shown[..3], [hidden, "warning: slow", hidden]);
+        assert!(!shown
+            .iter()
+            .any(|m| m.contains("R0hJ") || m.contains("QUJD")));
+    }
 
     #[test]
     fn strips_ansi() {

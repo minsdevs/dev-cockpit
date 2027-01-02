@@ -30,8 +30,29 @@ pub fn scan() -> Result<Vec<Listener>, String> {
     if out.timed_out {
         return Err("lsof timed out".into());
     }
-    // lsof exits 1 when nothing matches — treat empty output as empty result.
-    Ok(parse(&out.stdout))
+    interpret(&out.stdout, &out.stderr, out.status)
+}
+
+/// lsof exits 1 both when nothing matches and after most errors; only an error
+/// says why. Warnings about unreadable volumes come with a usable result.
+fn interpret(stdout: &str, stderr: &str, status: Option<i32>) -> Result<Vec<Listener>, String> {
+    let complaint = stderr
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty() && !l.contains("WARNING") && !l.starts_with("Output information"));
+    let failed = match status {
+        Some(0) => false,
+        Some(1) => stdout.trim().is_empty() && complaint.is_some(),
+        _ => true,
+    };
+    if failed {
+        let code = status.map_or("a signal".to_string(), |c| format!("code {c}"));
+        return Err(format!(
+            "lsof ended with {code}: {}",
+            complaint.unwrap_or("no message")
+        ));
+    }
+    Ok(parse(stdout))
 }
 
 pub fn parse(raw: &str) -> Vec<Listener> {
@@ -133,6 +154,19 @@ mod tests {
         let chrome: Vec<_> = ls.iter().filter(|l| l.pid == 5678).collect();
         assert_eq!(chrome[0].process, "Google Chrome H");
         assert_eq!(chrome[0].port, 9222);
+    }
+
+    #[test]
+    fn an_error_is_not_an_empty_result() {
+        assert_eq!(interpret("", "", Some(1)), Ok(Vec::new()));
+        assert_eq!(
+            interpret("", "lsof: WARNING: can't stat() /Volumes/x", Some(1)),
+            Ok(Vec::new())
+        );
+        assert!(interpret("", "", Some(2)).is_err());
+        assert!(interpret("", "", None).is_err());
+        assert!(interpret("", "lsof: no such option", Some(1)).is_err());
+        assert_eq!(interpret(SAMPLE, "", Some(1)).unwrap().len(), 5);
     }
 
     #[test]

@@ -7,9 +7,10 @@ use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 
+use regex::bytes::Regex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -290,10 +291,19 @@ const DAY: f64 = 86_400.0;
 /// if it hangs instead, the user should look at it as well.
 const QUIET: f64 = 3_600.0;
 
+/// How much of a file's start is remembered. It holds the session id.
+const START: usize = 512;
+/// How much of a file is read at once.
+const BLOCK: u64 = 256 * 1024;
+/// Longer lines are skipped.
+const MAX_LINE: u64 = 8 * 1024 * 1024;
+
 /// What is known of `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`.
 #[derive(Debug, Clone, Default)]
 struct Rollout {
     meta: Meta,
+    /// The first bytes of the file, which tell it from one put in its place.
+    start: Vec<u8>,
     /// Everything before this was read.
     read_to: u64,
     turn: Option<Turn>,
@@ -383,7 +393,8 @@ fn codex_state(
         // Its Codex is gone, so nothing will finish.
         Turn::Started(at) if !runs_since_before(at) => (AgentState::Failed, r.last),
         Turn::Started(_) if now - r.last >= QUIET => (AgentState::Waiting, r.last),
-        Turn::Started(at) => (AgentState::Working, at),
+        // It may have begun long ago, as long as it still writes.
+        Turn::Started(at) => return (now - r.last < DAY).then_some((AgentState::Working, at)),
     };
     (now - since < DAY).then_some((state, since))
 }
@@ -392,48 +403,77 @@ impl Rollout {
     fn update(&mut self, path: &Path) -> Option<()> {
         let mut file = File::open(path).ok()?;
         let len = file.metadata().ok()?.len();
-        if len < self.read_to {
+        let start = read_range(&mut file, 0, self.start.len() as u64)?;
+        if len < self.read_to || start != self.start {
+            // Another file took its place.
             *self = Self::default();
         }
         if self.meta.id.is_empty() {
+            file.seek(SeekFrom::Start(0)).ok()?;
             let mut first = String::new();
             BufReader::new((&file).take(1 << 20))
                 .read_line(&mut first)
                 .ok()?;
             self.meta = serde_json::from_str::<Line<Meta>>(&first).ok()?.payload;
+            self.start = first.as_bytes()[..first.len().min(START)].to_vec();
         }
-        if self.read_to > 0 {
-            let new = read_range(&mut file, self.read_to, len)?;
-            self.add(&new, self.read_to);
-            return Some(());
-        }
-        // The first time: from the end back to where the last turn shows.
-        let mut size = 256 * 1024;
-        loop {
-            let from = len.saturating_sub(size);
-            let tail = read_range(&mut file, from, len)?;
-            self.add(&tail, from);
-            if self.turn.is_some() || from == 0 {
-                return Some(());
-            }
-            size *= 4;
-        }
+        self.read_new(&mut file, len)
     }
 
-    /// `text` starts at `from` in the file. A line still being written is left
-    /// for the next time.
-    fn add(&mut self, text: &[u8], from: u64) {
-        let Some(end) = text.iter().rposition(|&b| b == b'\n') else {
-            return;
-        };
-        self.read_to = from + end as u64 + 1;
-        for line in text[..end].split(|&b| b == b'\n') {
-            self.turn = turn_event(line).or(self.turn);
+    /// Looks at what came after `read_to`, from the end back to the last turn
+    /// and in blocks: a session can write many megabytes in one turn. A line
+    /// still being written is left for the next time.
+    fn read_new(&mut self, file: &mut (impl Read + Seek), len: u64) -> Option<()> {
+        let floor = self.read_to;
+        let mut end = len;
+        // The rest of a line that starts in an earlier block.
+        let mut rest: Vec<u8> = Vec::new();
+        // Whether `rest` is complete, so that the line may be looked at.
+        let mut is_whole = false;
+        let mut is_last = true;
+        while end > floor {
+            let from = end.saturating_sub(BLOCK).max(floor);
+            let mut text = read_range(file, from, end)?;
+            end = from;
+            if !is_whole {
+                let Some(cut) = text.iter().rposition(|&b| b == b'\n') else {
+                    continue;
+                };
+                if is_last {
+                    self.read_to = from + cut as u64 + 1;
+                }
+                text.truncate(cut);
+                is_whole = true;
+            }
+            text.append(&mut rest);
+            let lines = if from == floor {
+                &text[..]
+            } else if let Some(cut) = text.iter().position(|&b| b == b'\n') {
+                rest = text[..cut].to_vec();
+                &text[cut + 1..]
+            } else {
+                rest = std::mem::take(&mut text);
+                &[]
+            };
+            if from == floor || !lines.is_empty() {
+                for line in lines.rsplit(|&b| b == b'\n') {
+                    if std::mem::take(&mut is_last) {
+                        self.last = line_time(line).unwrap_or(self.last);
+                    }
+                    if let Some(turn) = turn_event(line) {
+                        self.turn = Some(turn);
+                        return Some(());
+                    }
+                }
+            }
+            if rest.len() as u64 > MAX_LINE {
+                // Far too long to start or end a turn.
+                rest = Vec::new();
+                is_whole = false;
+                is_last = false;
+            }
         }
-        let last = text[..end].rsplit(|&b| b == b'\n').next();
-        if let Some(at) = last.and_then(line_time) {
-            self.last = at;
-        }
+        Some(())
     }
 }
 
@@ -441,6 +481,8 @@ impl Rollout {
 struct Line<T> {
     #[serde(default)]
     timestamp: String,
+    #[serde(rename = "type", default)]
+    kind: String,
     payload: T,
 }
 
@@ -456,17 +498,20 @@ struct TurnEvent {
 
 /// `None` for the many lines that neither start nor end a turn.
 fn turn_event(line: &[u8]) -> Option<Turn> {
-    const KINDS: [&str; 3] = [
-        r#""type":"task_started""#,
-        r#""type":"task_complete""#,
-        r#""type":"turn_aborted""#,
-    ];
-    // Lines can be megabytes long; what kind it is stands at the start.
-    let start = head(line);
-    if !start.contains(r#""type":"event_msg""#) || !KINDS.iter().any(|k| start.contains(k)) {
+    // Lines can be megabytes long, so only those that may be one are parsed.
+    static KINDS: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#""(?:task_started|task_complete|turn_aborted)""#).unwrap());
+    if !KINDS.is_match(line) {
         return None;
     }
-    let Line { timestamp, payload } = serde_json::from_slice::<Line<TurnEvent>>(line).ok()?;
+    let Line {
+        timestamp,
+        kind,
+        payload,
+    } = serde_json::from_slice::<Line<TurnEvent>>(line).ok()?;
+    if kind != "event_msg" {
+        return None;
+    }
     let at = |known: Option<f64>| known.or_else(|| epoch(&timestamp));
     match payload.kind.as_str() {
         "task_started" => at(payload.started_at).map(Turn::Started),
@@ -477,12 +522,12 @@ fn turn_event(line: &[u8]) -> Option<Turn> {
     }
 }
 
-fn head(line: &[u8]) -> std::borrow::Cow<'_, str> {
-    String::from_utf8_lossy(&line[..line.len().min(200)])
-}
-
 fn line_time(line: &[u8]) -> Option<f64> {
-    epoch(head(line).split_once(r#""timestamp":""#)?.1)
+    #[derive(Deserialize)]
+    struct Stamp {
+        timestamp: String,
+    }
+    epoch(&serde_json::from_slice::<Stamp>(line).ok()?.timestamp)
 }
 
 /// `2026-12-26T10:23:09.825Z`, which Codex always writes in UTC.
@@ -532,7 +577,7 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
     serde_json::from_slice(&fs::read(path).ok()?).ok()
 }
 
-fn read_range(file: &mut File, from: u64, to: u64) -> Option<Vec<u8>> {
+fn read_range(file: &mut (impl Read + Seek), from: u64, to: u64) -> Option<Vec<u8>> {
     file.seek(SeekFrom::Start(from)).ok()?;
     let mut buf = Vec::new();
     file.take(to.saturating_sub(from))
@@ -725,7 +770,8 @@ mod tests {
 
     fn turn(text: &str) -> Option<Turn> {
         let mut r = Rollout::default();
-        r.add(text.as_bytes(), 0);
+        let mut file = std::io::Cursor::new(text);
+        r.read_new(&mut file, text.len() as u64).unwrap();
         r.turn
     }
 
@@ -790,6 +836,12 @@ mod tests {
             Some((AgentState::Done, DAY_1))
         );
         assert_eq!(codex_state(&done, DAY_1 + DAY, |_| true), None);
+        // A turn of more than a day that wrote something just now.
+        let long = r(Turn::Started(DAY_1), DAY_1 + DAY + 3_600.0);
+        assert_eq!(
+            codex_state(&long, DAY_1 + DAY + 3_630.0, |_| true),
+            Some((AgentState::Working, DAY_1))
+        );
         let mut agent = working.clone();
         agent.meta.source = serde_json::json!({"subagent": {}});
         assert_eq!(codex_state(&agent, soon, |_| true), None);
@@ -831,6 +883,80 @@ mod tests {
         let found = codex_sessions(dir.path(), now, &mut known);
         assert_eq!(found[0].session.state, AgentState::Done);
         assert_eq!(known[&path].read_to, fs::metadata(&path).unwrap().len());
+    }
+
+    #[test]
+    fn codex_lines_count_however_they_are_written() {
+        let started = event(9, r#"{"type":"task_started","started_at":1798280589}"#);
+        let spaced = r#"{ "payload" : { "completed_at" : 1798280600, "type" : "task_complete" },
+            "type" : "event_msg", "timestamp" : "2026-12-26T10:23:20.825Z" }"#
+            .replace('\n', "");
+        let mut r = Rollout::default();
+        let text = format!("{started}{spaced}\n");
+        r.read_new(&mut std::io::Cursor::new(&text), text.len() as u64)
+            .unwrap();
+        assert_eq!(r.turn, Some(Turn::Ended(DAY_1 + 11.0)));
+        assert_eq!(r.last, DAY_1 + 11.0);
+    }
+
+    #[test]
+    fn a_turn_is_found_across_blocks_and_very_long_lines() {
+        let started = event(9, r#"{"type":"task_started","started_at":1798280589}"#);
+        let filler = |n: u64| {
+            event(
+                30,
+                &format!(r#"{{"type":"x","text":"{}"}}"#, "a".repeat(n as usize)),
+            )
+        };
+        let part = "{\"timestamp\":\"2026";
+        // Line lengths around the block size put the breaks everywhere.
+        for n in [
+            1,
+            BLOCK - 200,
+            BLOCK - 90,
+            BLOCK,
+            2 * BLOCK + 7,
+            MAX_LINE + BLOCK,
+        ] {
+            for after in [String::new(), filler(10), filler(BLOCK)] {
+                let text = format!("{started}{}{after}{part}", filler(n));
+                let mut r = Rollout::default();
+                r.read_new(&mut std::io::Cursor::new(&text), text.len() as u64)
+                    .unwrap();
+                assert_eq!(r.turn, Some(Turn::Started(DAY_1)), "{n}");
+                assert_eq!(r.read_to, (text.len() - part.len()) as u64);
+                if n < MAX_LINE || !after.is_empty() {
+                    assert_eq!(r.last, DAY_1 + 21.0, "{n}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_file_put_in_place_of_another_is_read_anew() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("rollout-x.jsonl");
+        let session = |id: &str, turn: &str| {
+            format!(
+                "{{\"timestamp\":\"2026-12-26T10:23:09.825Z\",\"type\":\"session_meta\",\"payload\":{{\"id\":\"{id}\"}}}}\n{turn}"
+            )
+        };
+        let started = event(9, r#"{"type":"task_started","started_at":1798280589}"#);
+        let done = event(20, r#"{"type":"task_complete","completed_at":1798280600}"#);
+        let mut r = Rollout::default();
+        fs::write(&path, session("a", &started)).unwrap();
+        r.update(&path).unwrap();
+        assert_eq!(
+            (r.meta.id.as_str(), r.turn),
+            ("a", Some(Turn::Started(DAY_1)))
+        );
+        // Not shorter than before, which alone would give it away.
+        fs::write(&path, session("b", &done)).unwrap();
+        r.update(&path).unwrap();
+        assert_eq!(
+            (r.meta.id.as_str(), r.turn),
+            ("b", Some(Turn::Ended(DAY_1 + 11.0)))
+        );
     }
 
     #[test]
