@@ -230,7 +230,7 @@ Choose **Project menu → Timeline & diagnostics…**.
 - Combines managed/Docker log lines with service start/stop, health, preset, and port-conflict events.
 - Filters by service, event kind, and 15-minute/1-hour/6-hour/24-hour ranges.
 - **Preview diagnostic** builds Markdown or JSON locally.
-- Common token, password, secret, Authorization/Bearer, and cookie shapes are masked before preview.
+- Common token, password, secret, Authorization/Bearer, cookie, session ID, webhook URL, signed URL, and one-time code shapes are masked before preview.
 - Nothing is copied until you click **Copy**; no diagnostic is uploaded.
 
 Limits: 5,000 in-memory structured events, non-blocking disk queue, a 5 MiB `timeline.ndjson` rotated to roughly half-size, bounded log sessions and line lengths. Masking is defensive, not a guarantee that every possible secret format is recognized; review the preview.

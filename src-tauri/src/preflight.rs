@@ -338,6 +338,7 @@ mod tests {
             cpu: None,
             mem_bytes: None,
             started_at_ms: None,
+            proc_started_sec: None,
             health: Default::default(),
             managed: false,
             managed_id: None,

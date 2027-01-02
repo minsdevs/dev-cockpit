@@ -32,6 +32,11 @@ fn find_service_by_pid(snapshot: &Snapshot, pid: i32) -> Option<crate::models::S
 // stop / kill
 // ---------------------------------------------------------------------------
 
+/// Both start times must be known and equal; an unknown one proves nothing.
+fn is_same_process(expected: Option<u64>, current: Option<u64>) -> bool {
+    expected.is_some() && expected == current
+}
+
 /// SIGTERM (or SIGKILL when `force`) a detected dev process. Kills the whole
 /// process group when the target leads it or when we started that group, so
 /// `npm run dev` trees die together; otherwise only the process itself. Escalates to SIGKILL automatically after a grace period.
@@ -87,6 +92,22 @@ pub fn stop_pid(app: &AppHandle, pid: i32, force: bool, confirmed: bool) -> Resu
         ));
     }
 
+    // The snapshot can be old (monitoring paused, scan failing) and the pid may
+    // belong to another process by now. Our own children keep their pid until
+    // they leave the ledger.
+    let is_own_child = state
+        .managed
+        .lock()
+        .expect("managed lock")
+        .values()
+        .any(|child| child.pid == pid);
+    if !is_own_child && !is_same_process(svc.proc_started_sec, procs::started_sec(pid)) {
+        state.request_scan();
+        return Err(format!(
+            "pid {pid} is no longer the process shown in the list; nothing was stopped"
+        ));
+    }
+
     // Suppress "service stopped" notifications for this intentional action.
     for port in svc.ports.iter().copied().chain(std::iter::once(0)) {
         state.suppress(
@@ -107,23 +128,18 @@ pub fn stop_pid(app: &AppHandle, pid: i32, force: bool, confirmed: bool) -> Resu
             ),
         );
     }
-    let groups = managed_pgids(&state);
-    signal_tree(
-        pid,
-        if force { libc::SIGKILL } else { libc::SIGTERM },
-        &groups,
-    )?;
+    let target = StopTarget::of(pid, &managed_pgids(&state));
+    target.signal(if force { libc::SIGKILL } else { libc::SIGTERM })?;
 
     if !force {
-        // Escalate if it ignores SIGTERM.
+        // Escalate if it, or anything else in its group, ignores SIGTERM.
         let app2 = app.clone();
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(Duration::from_secs(5)).await;
-            let state = app2.state::<AppState>();
-            if procs::alive(pid) {
-                let _ = signal_tree(pid, libc::SIGKILL, &managed_pgids(&state));
+            if target.survives() {
+                let _ = target.signal(libc::SIGKILL);
             }
-            state.request_scan();
+            app2.state::<AppState>().request_scan();
         });
     }
     state.request_scan();
@@ -151,7 +167,8 @@ pub fn stop_owned_managed(app: &AppHandle, pid: i32) -> Result<(), String> {
             &format!("Preset-owned stop requested for pid {pid}."),
         );
     }
-    signal_tree(pid, libc::SIGTERM, &[child.pgid])?;
+    let target = StopTarget::of(pid, &[child.pgid]);
+    target.signal(libc::SIGTERM)?;
     let app2 = app.clone();
     let managed_id = child.id.clone();
     tauri::async_runtime::spawn(async move {
@@ -163,8 +180,8 @@ pub fn stop_owned_managed(app: &AppHandle, pid: i32) -> Result<(), String> {
             .expect("managed lock")
             .get(&managed_id)
             .is_some_and(|current| current.pid == pid && !current.read_only);
-        if still_owned && procs::alive(pid) {
-            let _ = signal_tree(pid, libc::SIGKILL, &[child.pgid]);
+        if still_owned && target.survives() {
+            let _ = target.signal(libc::SIGKILL);
         }
         state.request_scan();
     });
@@ -191,27 +208,60 @@ fn managed_pgids(state: &AppState) -> Vec<i32> {
         .collect()
 }
 
-/// Send a signal to the pid's process group when `may_signal_group` allows
-/// it, otherwise to the single pid. Never touches our own group.
-fn signal_tree(pid: i32, sig: i32, managed_pgids: &[i32]) -> Result<(), String> {
-    let own_pgid = unsafe { libc::getpgid(0) };
-    let pgid = procs::pgid_of(pid);
-    let r = unsafe {
-        if may_signal_group(pid, pgid, own_pgid, managed_pgids) {
-            libc::killpg(pgid, sig)
-        } else {
-            libc::kill(pid, sig)
+/// What one stop action is about, settled before the first signal: once the
+/// process is gone, its group can no longer be looked up.
+#[derive(Debug, Clone, Copy)]
+struct StopTarget {
+    /// The process group when `may_signal_group` allows it, else the process.
+    id: i32,
+    whole_group: bool,
+    /// Start time of process `id`, which for a group is its leader.
+    started: Option<u64>,
+}
+
+impl StopTarget {
+    fn of(pid: i32, managed_pgids: &[i32]) -> Self {
+        let own_pgid = unsafe { libc::getpgid(0) };
+        let pgid = procs::pgid_of(pid);
+        let whole_group = may_signal_group(pid, pgid, own_pgid, managed_pgids);
+        let id = if whole_group { pgid } else { pid };
+        Self {
+            id,
+            whole_group,
+            started: procs::started_sec(id),
         }
-    };
-    if r != 0 {
-        let err = std::io::Error::last_os_error();
-        // ESRCH = already gone: that's success for a stop action.
-        if err.raw_os_error() == Some(libc::ESRCH) {
-            return Ok(());
-        }
-        return Err(format!("signal failed: {err}"));
     }
-    Ok(())
+
+    fn signal(&self, sig: i32) -> Result<(), String> {
+        let r = unsafe {
+            if self.whole_group {
+                libc::killpg(self.id, sig)
+            } else {
+                libc::kill(self.id, sig)
+            }
+        };
+        if r != 0 {
+            let err = std::io::Error::last_os_error();
+            // ESRCH = already gone: that's success for a stop action.
+            if err.raw_os_error() == Some(libc::ESRCH) {
+                return Ok(());
+            }
+            return Err(format!("signal failed: {err}"));
+        }
+        Ok(())
+    }
+
+    /// Whether anything of it still runs. A group id stays taken as long as
+    /// the group has members, so without a leader it is still the same group;
+    /// a leader that started later belongs to a new one.
+    fn survives(&self) -> bool {
+        let now = procs::started_sec(self.id);
+        if self.whole_group {
+            procs::group_alive(self.id) && (now.is_none() || now == self.started)
+        } else {
+            procs::alive(self.id) && is_same_process(self.started, now)
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -656,7 +706,7 @@ pub fn shutdown_managed(state: &AppState) {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_loopback_url, may_signal_group, signal_tree};
+    use super::{is_loopback_url, is_same_process, may_signal_group, StopTarget};
     use crate::scan::procs;
     use std::time::Duration;
 
@@ -680,6 +730,67 @@ mod tests {
         assert!(!may_signal_group(50, 50, 50, &[50]));
         assert!(!may_signal_group(201, 0, 50, &[]));
         assert!(!may_signal_group(201, 1, 50, &[1]));
+    }
+
+    #[test]
+    fn a_reused_or_unknown_pid_is_not_the_same_process() {
+        let mut child = std::process::Command::new("/bin/sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let pid = child.id() as i32;
+        let started = procs::started_sec(pid);
+        assert!(started.is_some());
+        assert!(is_same_process(started, procs::started_sec(pid)));
+        assert!(!is_same_process(
+            started.map(|t| t - 1),
+            procs::started_sec(pid)
+        ));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(!is_same_process(started, procs::started_sec(pid)));
+        assert!(!is_same_process(None, None));
+    }
+
+    fn signal_tree(pid: i32, sig: i32, managed: &[i32]) -> Result<(), String> {
+        StopTarget::of(pid, managed).signal(sig)
+    }
+
+    #[test]
+    fn a_member_that_outlives_its_leader_is_still_stopped() {
+        use std::os::unix::process::CommandExt;
+        // The shell obeys SIGTERM; the child it left behind ignores it.
+        let mut leader = std::process::Command::new("/bin/sh")
+            .args([
+                "-c",
+                "/bin/sh -c 'trap \"\" TERM; while :; do sleep 1; done' & wait",
+            ])
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let group = leader.id() as i32;
+        std::thread::sleep(Duration::from_millis(200));
+        let target = StopTarget::of(group, &[]);
+        target.signal(libc::SIGTERM).unwrap();
+        leader.wait().unwrap();
+        assert!(!procs::alive(group));
+        assert!(target.survives(), "the child went unnoticed");
+
+        // The same number with another start time is somebody else's group.
+        let other = StopTarget {
+            started: target.started.map(|t| t - 1),
+            ..StopTarget::of(std::process::id() as i32, &[])
+        };
+        assert!(!other.survives());
+
+        target.signal(libc::SIGKILL).unwrap();
+        for _ in 0..50 {
+            if !target.survives() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        panic!("the group is still there");
     }
 
     #[test]

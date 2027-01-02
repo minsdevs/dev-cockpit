@@ -107,6 +107,9 @@ pub struct Service {
     pub cpu: Option<f32>,
     pub mem_bytes: Option<u64>,
     pub started_at_ms: Option<u64>,
+    /// Exact process start time, checked before the pid is signalled.
+    #[serde(skip)]
+    pub proc_started_sec: Option<u64>,
     pub health: Health,
     /// True when Dev Cockpit spawned this process itself (logs available).
     pub managed: bool,

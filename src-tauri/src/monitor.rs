@@ -13,9 +13,10 @@ use crate::models::{GitInfo, Health, HealthLevel, Service, ServiceKind, Snapshot
 use crate::notify::Notifier;
 use crate::scan::docker::{self, ContainerStats, DockerState};
 use crate::scan::link::{self, LinkInput};
-use crate::scan::procs::ProcScanner;
+use crate::scan::ports::{self, Listener};
+use crate::scan::procs::{self, ProcScanner};
 use crate::scan::projects::{self, ProjectStatic};
-use crate::scan::{git, health, ports};
+use crate::scan::{git, health};
 use crate::state::AppState;
 use crate::util::now_ms;
 
@@ -81,6 +82,10 @@ impl PageSearch {
 
 struct Core {
     procs: ProcScanner,
+    /// Last successful port scan, reused while a scan fails.
+    listeners: Vec<Listener>,
+    /// Start time of each listening process at that scan.
+    listener_started: HashMap<i32, u64>,
     docker: DockerState,
     docker_checked_at: u64,
     stats: HashMap<String, ContainerStats>,
@@ -107,6 +112,8 @@ pub fn spawn(app: AppHandle) {
 async fn run(app: AppHandle) {
     let mut core = Core {
         procs: ProcScanner::new(),
+        listeners: Vec::new(),
+        listener_started: HashMap::new(),
         docker: DockerState::default(),
         docker_checked_at: 0,
         stats: HashMap::new(),
@@ -156,6 +163,33 @@ async fn run(app: AppHandle) {
     }
 }
 
+/// A failed scan says nothing about the ports. Keep the last known listeners
+/// whose process is still the same one, so nothing is reported as stopped by
+/// mistake and no port moves to a process that got the same number.
+fn settle_listeners(
+    last: &mut Vec<Listener>,
+    scanned: Result<Vec<Listener>, String>,
+    is_same: impl Fn(i32) -> bool,
+    errors: &mut Vec<String>,
+) -> Vec<Listener> {
+    match scanned {
+        Ok(listeners) => *last = listeners,
+        Err(e) => {
+            errors.push(e);
+            last.retain(|l| is_same(l.pid));
+        }
+    }
+    last.clone()
+}
+
+/// `known` is unknown for processes of other users, and then stays so.
+fn still_listening(known: Option<u64>, current: Option<u64>, exists: bool) -> bool {
+    match known {
+        Some(_) => known == current,
+        None => exists && current.is_none(),
+    }
+}
+
 fn panel_visible(app: &AppHandle) -> bool {
     app.get_webview_window("main")
         .and_then(|win| win.is_visible().ok())
@@ -197,17 +231,20 @@ async fn tick(
     errors.extend(core.discovery_errors.iter().cloned());
 
     // ---- 2. listening ports ----
-    let listeners = match tauri::async_runtime::spawn_blocking(ports::scan).await {
-        Ok(Ok(l)) => l,
-        Ok(Err(e)) => {
-            errors.push(e);
-            Vec::new()
-        }
-        Err(e) => {
-            errors.push(format!("port scan task failed: {e}"));
-            Vec::new()
-        }
+    let scanned = match tauri::async_runtime::spawn_blocking(ports::scan).await {
+        Ok(result) => result,
+        Err(e) => Err(format!("port scan task failed: {e}")),
     };
+    let scan_ok = scanned.is_ok();
+    let known = &core.listener_started;
+    let is_same = |pid: i32| {
+        still_listening(
+            known.get(&pid).copied(),
+            procs::started_sec(pid),
+            procs::exists(pid),
+        )
+    };
+    let listeners = settle_listeners(&mut core.listeners, scanned, is_same, &mut errors);
 
     // ---- 3. process enrichment (only pids that matter) ----
     let managed_views = state.managed_views();
@@ -216,6 +253,13 @@ async fn tick(
     pids.sort_unstable();
     pids.dedup();
     let procs_map = core.procs.refresh(&pids);
+    if scan_ok {
+        core.listener_started = listeners
+            .iter()
+            .filter_map(|l| Some((l.pid, procs_map.get(&l.pid)?.started_sec)))
+            .filter(|&(_, started)| started > 0)
+            .collect();
+    }
 
     // ---- 4. docker (own cadence, cheap when daemon is down) ----
     let docker_due = if core.docker.available {
@@ -647,6 +691,43 @@ fn update_tray(app: &AppHandle, core: &mut Core, snap: &Snapshot) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_port_scan_keeps_live_listeners() {
+        let listener = |pid, port| Listener {
+            pid,
+            process: "node".into(),
+            addr: format!("*:{port}"),
+            port,
+            ipv6: false,
+            loopback: false,
+        };
+        let mut last = Vec::new();
+        let mut errors = Vec::new();
+        let first = vec![listener(10, 3000), listener(11, 4000)];
+        settle_listeners(&mut last, Ok(first), |_| true, &mut errors);
+        assert!(errors.is_empty());
+
+        // 11 exited while lsof kept timing out: only 10 is still listed.
+        let failed = || Err("lsof timed out".to_string());
+        let kept = settle_listeners(&mut last, failed(), |pid| pid == 10, &mut errors);
+        assert_eq!(kept, vec![listener(10, 3000)]);
+        assert_eq!(errors, ["lsof timed out"]);
+
+        // A successful empty scan really means that nothing listens.
+        let empty = settle_listeners(&mut last, Ok(Vec::new()), |_| true, &mut errors);
+        assert!(empty.is_empty());
+    }
+
+    #[test]
+    fn a_reused_pid_does_not_inherit_a_port() {
+        assert!(still_listening(Some(100), Some(100), true));
+        assert!(!still_listening(Some(100), Some(160), true));
+        assert!(!still_listening(Some(100), None, true));
+        assert!(still_listening(None, None, true));
+        assert!(!still_listening(None, None, false));
+        assert!(!still_listening(None, Some(160), true));
+    }
 
     fn probe(tcp_ok: bool, status: Option<u16>, reason: Option<&str>) -> health::HealthResult {
         health::HealthResult {
